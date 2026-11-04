@@ -45,7 +45,7 @@ def begin(root: Path, state: Path):
         checksum = previous[0] if previous and previous[1:] == info else digest(path)
         if previous and checksum != previous[0] and info[0] <= previous[1]:
             stat = path.stat()
-            os.utime(path, ns=(stat.st_atime_ns, max(time.time_ns(), previous[1]+1)))
+            os.utime(path, ns=(stat.st_atime_ns, max(time.time_ns(), previous[1]+1_000_000)))
             info = metadata(path)
         snapshot[key] = [checksum, *info]
     state.parent.mkdir(parents=True, exist_ok=True)
@@ -68,7 +68,7 @@ def finish(root: Path, state: Path):
                     os.utime(path, ns=(stat.st_atime_ns, previous[1]))
                 preserved += 1
             elif stat.st_mtime_ns <= previous[1]:
-                os.utime(path, ns=(stat.st_atime_ns, max(time.time_ns(), previous[1]+1)))
+                os.utime(path, ns=(stat.st_atime_ns, max(time.time_ns(), previous[1]+1_000_000)))
         cache[key] = [checksum, *metadata(path)]
     state.with_suffix('.cache.json').write_text(json.dumps(cache))
     state.unlink(missing_ok=True)

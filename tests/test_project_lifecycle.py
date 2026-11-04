@@ -204,6 +204,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(run['Status'],'failed')
         self.assertIn('Could not start',run['Summary'])
 
+    @unittest.skipIf(os.name == "nt", "POSIX signal handler; Windows uses process-tree suspension")
     def test_pause_resume_controls_the_native_child(self):
         child=MagicMock();child.pid=12345;child.poll.return_value=None
         with patch.object(engine,'ACTIVE_CHILD',child), patch.object(engine.os,'killpg') as send:
@@ -213,6 +214,18 @@ class LifecycleTests(unittest.TestCase):
             engine._handle_engine_pause(engine.signal.SIGUSR2,None)
             self.assertFalse(engine.ENGINE_PAUSED)
             send.assert_called_with(12345,engine.signal.SIGCONT)
+
+    def test_windows_pause_resume_controls_the_process_tree(self):
+        from types import SimpleNamespace
+        child=MagicMock();child.pid=12345;child.poll.return_value=None
+        state={'process':child, 'paused':False, 'lock':threading.RLock()}
+        with patch.object(app, 'APP_STATE', state), patch.object(app, 'os', SimpleNamespace(name='nt')), patch.object(app, 'process_tree') as control:
+            app.pause_or_resume(True)
+            control.assert_called_with(12345, 'suspend')
+            self.assertTrue(state['paused'])
+            app.pause_or_resume(False)
+            control.assert_called_with(12345, 'resume')
+            self.assertFalse(state['paused'])
 
     def test_only_used_libraries_and_their_prerequisites_are_staged(self):
         entries=[{'name':'used','enabled':True,'requires':['prerequisite']},

@@ -1,12 +1,14 @@
 """Small flock-compatible exclusive lock for Windows and POSIX hosts."""
 from __future__ import annotations
 import os
+import errno
 import time
 
 LOCK_EX, LOCK_NB, LOCK_UN = 2, 4, 8
 
 
-def flock(descriptor: int, operation: int) -> None:
+def flock(descriptor, operation: int) -> None:
+    descriptor = descriptor.fileno() if hasattr(descriptor, "fileno") else descriptor
     if os.name != 'nt':
         import fcntl
         fcntl.flock(descriptor, operation)
@@ -25,6 +27,8 @@ def flock(descriptor: int, operation: int) -> None:
                 msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
                 return
             except OSError as exc:
+                if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
+                    raise
                 if operation & LOCK_NB:
                     raise BlockingIOError('Another operation owns this lock') from exc
                 time.sleep(.05)
