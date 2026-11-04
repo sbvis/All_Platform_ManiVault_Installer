@@ -1157,7 +1157,7 @@
       "Order": 1,
       "Group": "core",
       "Repository": "core",
-      "Ref": "release/bican_bg",
+      "Ref": "release/bican_bg_mac",
       "Clone URL": "https://github.com/ManiVaultStudio/core.git",
       "Enabled": true
     },

@@ -31,7 +31,7 @@
       "App bundle": "ManiVault Studio.app",
       "App version": "2026.0.0",
       "Build type": "Release",
-      "Core ref": "release/bican_bg",
+      "Core ref": "release/bican_bg_mac",
       "Architectures": "x86_64;arm64",
       "Minimum macOS": "13.3",
       "Minimum core version": "1.5.1",
