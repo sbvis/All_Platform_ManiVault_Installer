@@ -9,6 +9,18 @@
       "patch_file": "patches/umappp-3.3.2-no-export.patch",
       "required": true,
       "sourceUrl": "https://github.com/libscran/umappp"
+    },
+    {
+      "name": "biovault_bfloat16",
+      "source": "biovault_bfloat16-1.0.2",
+      "version_file": ".installer-version",
+      "version": "v1.0.2",
+      "cmake_variable": "CPM_biovault_bfloat16_SOURCE",
+      "artifacts": [
+        "biovault_bfloat16.h",
+        "LICENSE"
+      ],
+      "sourceUrl": "https://github.com/biovault/biovault_bfloat16"
     }
   ]
 }

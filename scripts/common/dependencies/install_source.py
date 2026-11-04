@@ -15,6 +15,13 @@ sys.path.insert(0, str(ROOT))
 from installer_runtime.common import locking as fcntl
 
 
+def verify_artifacts(source: Path, entry: dict) -> None:
+    for value in entry.get('artifacts', []):
+        artifact = (source / value).resolve()
+        if not artifact.is_relative_to(source.resolve()) or not artifact.is_file() or artifact.stat().st_size == 0:
+            raise ValueError(f"{entry['name']} source is incomplete: required file {value} is missing. Uninstall this cached source and install it again.")
+
+
 def install_source(name: str, root: Path = ROOT) -> Path:
     manifest_path = root / 'installer_database/source_pins.json'
     entry = next((item for item in json.loads(manifest_path.read_text())['dependencies'] if item['name'] == name), None)
@@ -28,11 +35,13 @@ def install_source(name: str, root: Path = ROOT) -> Path:
     marker = source / str(entry.get('version_file') or '.installer-version')
     if source.is_dir():
         if marker.is_file() and marker.read_text().strip() == version:
+            verify_artifacts(source, entry)
             print(f'{name} {version} is already installed.')
             return source
         check = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], capture_output=True, text=True)
         expected = subprocess.run(['git', '-C', str(source), 'rev-parse', '--verify', f'{version}^{{commit}}'], capture_output=True, text=True)
         if check.returncode == expected.returncode == 0 and check.stdout.strip() == expected.stdout.strip():
+            verify_artifacts(source, entry)
             if entry.get('version_file'):
                 marker.write_text(version + '\n')
             return source
@@ -48,6 +57,7 @@ def install_source(name: str, root: Path = ROOT) -> Path:
         subprocess.run(['git', '-C', str(checkout), 'fetch', 'origin', version], check=True)
         subprocess.run(['git', '-C', str(checkout), 'checkout', '--detach', 'FETCH_HEAD'], check=True)
         subprocess.run(['git', '-C', str(checkout), 'submodule', 'update', '--init', '--recursive'], check=True)
+        verify_artifacts(checkout, entry)
         if entry.get('version_file'):
             (checkout / str(entry['version_file'])).write_text(version + '\n')
         source.parent.mkdir(parents=True, exist_ok=True)
