@@ -221,7 +221,7 @@ rsync -a --checksum --delete "$SOURCE_INPUT/" "$SOURCE_DIR/"
 BIOVAULT_BFLOAT16_CACHE="$LIBRARIES_ROOT/biovault_bfloat16-1.0.2"
 
 if [[ ! -s "$BIOVAULT_BFLOAT16_CACHE/biovault_bfloat16.h" ]]; then
-    echo "ERROR: Cached biovault_bfloat16 1.0.2 header is missing:"
+    echo "ERROR: Required biovault_bfloat16 v1.0.2 source is missing. Run Prepare dependencies for this project:"
     echo "  $BIOVAULT_BFLOAT16_CACHE/biovault_bfloat16.h"
     exit 1
 fi

@@ -501,6 +501,8 @@ def dependency_catalog() -> dict[str, Any]:
                                    capture_output=True, text=True) if source.is_dir() else None
             actual = check.stdout.strip() if check and check.returncode == 0 else ""
             verified = actual == expected
+        if verified and entry.get("artifacts"):
+            verified = all((source / value).is_file() and (source / value).stat().st_size > 0 for value in entry["artifacts"])
         integration = "CPM" if str(entry.get("cmake_variable", "")).startswith("CPM_") else "FetchContent"
         items.append({"kind": "pin", "name": name, "version": expected or "Unpinned",
                       "installed": verified, "enabled": True, "linkage": integration,

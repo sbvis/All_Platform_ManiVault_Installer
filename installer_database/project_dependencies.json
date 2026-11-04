@@ -545,6 +545,55 @@
       "Kind": "pin",
       "Version": "v3.3.2",
       "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-viewer-2026",
+      "Dependency": "biovault_bfloat16",
+      "Kind": "pin",
+      "Version": "v1.0.2",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-viewer-master",
+      "Dependency": "biovault_bfloat16",
+      "Kind": "pin",
+      "Version": "v1.0.2",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-patchseq-100",
+      "Dependency": "biovault_bfloat16",
+      "Kind": "pin",
+      "Version": "v1.0.2",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-patchseq-master",
+      "Dependency": "biovault_bfloat16",
+      "Kind": "pin",
+      "Version": "v1.0.2",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-viewer-500",
+      "Dependency": "biovault_bfloat16",
+      "Kind": "pin",
+      "Version": "v1.0.2",
+      "Required": true
+    },
+    {
+      "Profile ID": "manivault-151",
+      "Dependency": "biovault_bfloat16",
+      "Kind": "pin",
+      "Version": "v1.0.2",
+      "Required": true
+    },
+    {
+      "Profile ID": "manivault-master",
+      "Dependency": "biovault_bfloat16",
+      "Kind": "pin",
+      "Version": "v1.0.2",
+      "Required": true
     }
   ]
 }
