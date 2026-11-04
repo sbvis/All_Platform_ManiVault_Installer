@@ -33,3 +33,27 @@ class RequiredCoreSourcesTests(unittest.TestCase):
                 verify_artifacts(source, entry)
             (source / 'header.h').write_text('header')
             verify_artifacts(source, entry)
+
+    def test_native_core_layouts_receive_the_pinned_header_and_license(self):
+        from scripts.common.dependencies.core_sources import seed_core_sources
+        for nested in [False, True]:
+            with self.subTest(nested=nested), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory); core = root / 'core'
+                base = core / 'ManiVault' if nested else core
+                declaration = base / 'CMakeLists.txt' if nested else base / 'cmake/DownloadDependencies.cmake'
+                declaration.parent.mkdir(parents=True)
+                text = 'SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/external/biovault/biovault_bfloat16/'
+                declaration.write_text(text)
+                source = root / 'libraries/bfloat-v1'; source.mkdir(parents=True)
+                manifest = root / 'source_pins.json'
+                entry = {'name':'biovault_bfloat16','source':'bfloat-v1','version':'v1',
+                         'version_file':'.installer-version','artifacts':['biovault_bfloat16.h','LICENSE']}
+                manifest.write_text(json.dumps({'dependencies':[entry]}))
+                with self.assertRaisesRegex(ValueError, 'Prepare biovault'):
+                    seed_core_sources(core, root / 'libraries', manifest)
+                (source / '.installer-version').write_text('v1')
+                for name in entry['artifacts']: (source / name).write_text('pinned '+name)
+                seed_core_sources(core, root / 'libraries', manifest)
+                for name in entry['artifacts']:
+                    self.assertEqual((base / 'external/biovault/biovault_bfloat16' / name).read_text(), 'pinned '+name)
+                self.assertEqual(declaration.read_text(), text)
