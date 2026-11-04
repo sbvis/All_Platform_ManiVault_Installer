@@ -7,7 +7,7 @@ This is a focused guard, not a replacement for a dedicated secret scanner.
 from __future__ import annotations
 import argparse
 import json
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import subprocess
 
@@ -39,7 +39,7 @@ def inspect_configuration(name: str, text: str) -> list[tuple[str, int, str]]:
     def walk(value):
         if isinstance(value, dict):
             for key, item in value.items():
-                if key in PATH_FIELDS and isinstance(item, str) and item and (Path(item).is_absolute() or PureWindowsPath(item).is_absolute()):
+                if key in PATH_FIELDS and isinstance(item, str) and item and (PurePosixPath(item).is_absolute() or bool(PureWindowsPath(item).drive) or item.startswith("\\")):
                     issues.append((name, 0, 'absolute shared configuration path: ' + key))
                 walk(item)
         elif isinstance(value, list):
@@ -55,7 +55,7 @@ def audit(root: Path) -> tuple[int, list[tuple[str, int, str]]]:
     for name in paths:
         path = root / name
         if not path.is_file(): continue
-        if path.name in PRIVATE_NAMES or path.suffix.lower() in {'.p12', '.pfx', '.key', '.pem', '.keystore'}:
+        if path.name.lower() in PRIVATE_NAMES or path.suffix.lower() in {'.p12', '.pfx', '.key', '.pem', '.keystore'}:
             issues.append((name, 0, 'potential private credential file'))
         raw = path.read_bytes()
         if b'\0' in raw: continue
