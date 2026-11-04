@@ -20,8 +20,8 @@
       "DMG background": "installer_materials/projects/cytosplore-viewer-master/dmg-background-cytosplore.png",
       "Folder icons directory": "installer_materials/projects/cytosplore-viewer-master/folderIcons-cytosplore",
       "Apply folder icons": "true",
-      "License directory": "installer_materials/common/license",
-      "Assets directory": "installer_materials/common/assets",
+      "License directory": "installer_materials/projects/cytosplore-viewer-master/license",
+      "Assets directory": "installer_materials/projects/cytosplore-viewer-master/assets",
       "Installer materials root": "installer_materials/projects/cytosplore-viewer-master"
     },
     {
@@ -32,8 +32,8 @@
       "DMG background": "installer_materials/projects/cytosplore-patchseq/dmg-background-cytosplore.png",
       "Folder icons directory": "installer_materials/projects/cytosplore-patchseq/folderIcons-cytosplore",
       "Apply folder icons": "true",
-      "License directory": "installer_materials/common/license",
-      "Assets directory": "installer_materials/common/assets",
+      "License directory": "installer_materials/projects/cytosplore-patchseq/license",
+      "Assets directory": "installer_materials/projects/cytosplore-patchseq/assets",
       "Installer materials root": "installer_materials/projects/cytosplore-patchseq"
     },
     {
@@ -44,8 +44,8 @@
       "DMG background": "installer_materials/projects/cytosplore-patchseq-master/dmg-background-cytosplore.png",
       "Folder icons directory": "installer_materials/projects/cytosplore-patchseq-master/folderIcons-cytosplore",
       "Apply folder icons": "true",
-      "License directory": "installer_materials/common/license",
-      "Assets directory": "installer_materials/common/assets",
+      "License directory": "installer_materials/projects/cytosplore-patchseq-master/license",
+      "Assets directory": "installer_materials/projects/cytosplore-patchseq-master/assets",
       "Installer materials root": "installer_materials/projects/cytosplore-patchseq-master"
     },
     {
@@ -56,8 +56,8 @@
       "DMG background": "installer_materials/projects/cytosplore-viewer-500/dmg-background-cytosplore.png",
       "Folder icons directory": "installer_materials/projects/cytosplore-viewer-500/folderIcons-cytosplore",
       "Apply folder icons": "true",
-      "License directory": "installer_materials/common/license",
-      "Assets directory": "installer_materials/common/assets",
+      "License directory": "installer_materials/projects/cytosplore-viewer-500/license",
+      "Assets directory": "installer_materials/projects/cytosplore-viewer-500/assets",
       "Installer materials root": "installer_materials/projects/cytosplore-viewer-500"
     },
     {
@@ -68,8 +68,8 @@
       "DMG background": "installer_materials/projects/manivault-studio-151/dmg-background-manivault.png",
       "Folder icons directory": "installer_materials/projects/manivault-studio-151/folderIcons-manivault",
       "Apply folder icons": "true",
-      "License directory": "installer_materials/common/license",
-      "Assets directory": "installer_materials/common/assets",
+      "License directory": "installer_materials/projects/manivault-studio-151/license",
+      "Assets directory": "installer_materials/projects/manivault-studio-151/assets",
       "Installer materials root": "installer_materials/projects/manivault-studio-151"
     },
     {
@@ -80,8 +80,8 @@
       "DMG background": "installer_materials/projects/manivault-studio-main/dmg-background-manivault.png",
       "Folder icons directory": "installer_materials/projects/manivault-studio-main/folderIcons-manivault",
       "Apply folder icons": "true",
-      "License directory": "installer_materials/common/license",
-      "Assets directory": "installer_materials/common/assets",
+      "License directory": "installer_materials/projects/manivault-studio-main/license",
+      "Assets directory": "installer_materials/projects/manivault-studio-main/assets",
       "Installer materials root": "installer_materials/projects/manivault-studio-main"
     },
     {
@@ -92,8 +92,8 @@
       "DMG background": "installer_materials/projects/cytosplore-viewer-2026/dmg-background-cytosplore.png",
       "Folder icons directory": "installer_materials/projects/cytosplore-viewer-2026/folderIcons-cytosplore",
       "Apply folder icons": "true",
-      "License directory": "installer_materials/common/license",
-      "Assets directory": "installer_materials/common/assets",
+      "License directory": "installer_materials/projects/cytosplore-viewer-2026/license",
+      "Assets directory": "installer_materials/projects/cytosplore-viewer-2026/assets",
       "Installer materials root": "installer_materials/projects/cytosplore-viewer-2026"
     }
   ]

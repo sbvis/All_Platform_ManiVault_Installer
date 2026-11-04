@@ -45,8 +45,9 @@ installer_database/
   defaults/                                     Empty initial history and local settings
   local/                                        Ignored per-machine state and full logs
 installer_materials/
-  common/                                       Shared artwork and licenses
   projects/<project>/                           Project-specific customization
+    assets/                                     Project splash screens and logos
+    license/                                    Project application and third-party licenses
 sources/ / builds/ / libraries/                  Ignored generated data
 .installer_runtime/                             Ignored server/run state and logs
 tests/                                          Unit and fixture integration checks

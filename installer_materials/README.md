@@ -1,5 +1,5 @@
 # Installer materials
 
-Each configured project owns a folder under `projects/<profile-id>/`. Keep its app and project JSON, application icon, DMG background, and optional folder icons together there. Point the project's `InstallerAssets` row at the files it uses.
+Every project owns its materials under `projects/<project>/`: app and project JSON, icons, installer artwork, `assets/` for splash screens and logos, and `license/` for application and third-party license texts. Each `InstallerAssets` row points to that project’s folders.
 
-Shared license files and splash/logo artwork live in `common/`. Project folders can override any material independently while reusing common assets. New projects created in the desktop app start as a copy of `projects/manivault-studio/`.
+Projects have independent copies, even when their initial artwork or license texts match. Editing one project does not change another. New projects copy their selected template’s complete materials folder, including assets and licenses.
