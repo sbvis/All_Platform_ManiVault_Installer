@@ -1,0 +1,124 @@
+# macOS and editor files
+.DS_Store
+**/.DS_Store
+*.swp
+*.swo
+*~
+.idea/
+.vscode/*
+!.vscode/launch.json
+!.vscode/tasks.json
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Installer runtime state and logs
+.installer_runtime/
+scripts/.locks/
+*.log
+logs/
+.installer_app.json
+.installer_app.lock
+
+# Generated sources, builds and native debug output
+sources/*
+!sources/.gitkeep
+source/
+sourceold/
+builds/*
+!builds/.gitkeep
+buildfiles/
+build/
+build_*/
+debug/*_build/
+debug/*_install/
+debug/*_output/
+debug/unified_xcode/
+
+# Generated dependency checkouts, package caches, and build outputs
+libraries/*
+!libraries/README.md
+
+# Generated packaging output
+application/
+*.dmg
+*.pkg
+*.app/
+
+# Common temporary and backup files
+*.tmp
+*.temp
+*.bak
+*.bak2
+*.orig
+*.rej
+*.inspect.ndjson
+*.backup*
+# Local activity is separate from shared configuration
+installer_database/history/
+installer_database/.database.lock
+
+installer_database/local/
+installer_database/.transaction.json
+
+installer_database/legacy/
+
+.venv.previous-*/
+
+# Windows/Linux desktop files and installer artifacts
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.vs/
+*.stackdump
+*.AppImage
+*.msi
+*.exe
+*.deb
+*.rpm
+
+# Local native tool configuration and test reports
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+_CPack_Packages/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Generated legacy shell exports; JSON remains authoritative
+scripts/platforms/macos/project_profiles/*.env
+scripts/project_profiles/
+
+# Download remnants, crash dumps, and local Python build products
+*.part
+*.part.*
+pip-wheel-metadata/
+*.egg-info/
+.eggs/
+*.dSYM/
+*.pdb
+*.ilk
+*.dmp
+
+# Local credentials; keep distributable examples and templates
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Native editor/user state; shared CMake presets remain versioned
+*.user
+*.suo
+*.sln.docstates
+compile_commands.json
+Testing/Temporary/
