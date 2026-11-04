@@ -113,4 +113,4 @@ Installing a library shows missing prerequisites in build order before starting.
 
 ## Activity history
 
-Use the run checkboxes to select runs across pages. The compact toolbar selects all finished runs, clears selection, or deletes the selected history and log files. Hover over an icon for its action. Active runs cannot be deleted, and installer files are kept. Summaries wrap long paths and can be resized vertically.
+Click a run row or its checkbox to toggle selection. Shift-click selects a range. The run list scrolls without pagination, and selection stays in place during polling. The compact toolbar selects all finished runs, clears selection, or deletes the selected history and log files. Hover over an icon for its action. Active runs cannot be deleted, and installer files are kept. Summaries wrap long paths and can be resized vertically.

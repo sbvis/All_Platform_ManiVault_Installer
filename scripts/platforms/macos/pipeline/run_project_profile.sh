@@ -38,6 +38,7 @@ for arg in "$@"; do
         --skip-repo-sync) SKIP_REPO_SYNC=true ;;
         --skip-clean) SKIP_CLEAN=true ;;
         --clean) SKIP_CLEAN=false ;;
+        --upload-to-dropbox) export UPLOAD_TO_DROPBOX=true ;;
         *) echo "Unknown option: $arg"; usage; exit 1 ;;
     esac
 done
@@ -57,6 +58,12 @@ fi
 
 # shellcheck disable=SC1090
 source "$PROFILE_FILE"
+if [ "${UPLOAD_TO_DROPBOX:-false}" = true ]; then
+    if [ -z "${DROPBOX_UPLOAD_DIR:-}" ] || [ -z "${DROPBOX_SIGNED_DIR:-}" ]; then
+        echo "Set DROPBOX_UPLOAD_DIR and DROPBOX_SIGNED_DIR locally before enabling the optional signing handoff." >&2
+        exit 1
+    fi
+fi
 
 : "${PROFILE_NAME:=unnamed}"
 source "$SCRIPTS_ROOT/platforms/macos/config/project_build.sh"
@@ -304,10 +311,8 @@ fi
 
 # === Dropbox upload and wait logic ===
 if [ "${UPLOAD_TO_DROPBOX:-false}" = "true" ]; then
-    # Set these paths as needed for your local Dropbox sync folder
-    DROPBOX_UPLOAD_DIR="$HOME/Dropbox/ToSign"   # Local Dropbox folder for upload
-    DROPBOX_SIGNED_DIR="$HOME/Dropbox/Signed"   # Local Dropbox folder for signed DMGs
-    SIGNED_DEST_DIR="$SCRIPTS_ROOT/../application/signeddmg"
+    # Explicit, local configuration; no account or sync folder is assumed.
+    SIGNED_DEST_DIR="${SIGNED_DEST_DIR:-$OUTPUT_DIR/signed}"
 
     mkdir -p "$SIGNED_DEST_DIR"
 

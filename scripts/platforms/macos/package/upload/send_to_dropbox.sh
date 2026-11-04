@@ -11,9 +11,9 @@ set -euo pipefail
 # Usage: ./send_to_dropbox.sh <source_file> <dropbox_folder> [filename]
 # If filename is not provided, a timestamped name will be generated.
 
-SOURCE_FILE="$1"
-DROPBOX_FOLDER="$2"
-FILENAME="$3"
+SOURCE_FILE="${1:-}"
+DROPBOX_FOLDER="${2:-}"
+FILENAME="${3:-}"
 
 if [ -z "$SOURCE_FILE" ] || [ -z "$DROPBOX_FOLDER" ]; then
   echo "Usage: $0 <source_file> <dropbox_folder> [filename]"

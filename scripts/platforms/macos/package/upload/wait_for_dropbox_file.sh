@@ -10,9 +10,9 @@ set -euo pipefail
 # Usage: ./wait_for_dropbox_file.sh <dropbox_folder> <destination_folder> <filename>
 # Waits for <filename> to appear in <dropbox_folder> and copies it to <destination_folder>/<filename>
 
-DROPBOX_FOLDER="$1"
-DESTINATION_FOLDER="$2"
-FILENAME="$3"
+DROPBOX_FOLDER="${1:-}"
+DESTINATION_FOLDER="${2:-}"
+FILENAME="${3:-}"
 MAX_WAIT_MINUTES=15     # max wait time
 CHECK_INTERVAL=30       # seconds between checks
 

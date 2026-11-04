@@ -29,3 +29,5 @@ Fixtures verify orchestration and packaging inputs; they are not a substitute fo
 `.github/workflows/native-release.yml` is manually triggered with a configured project ID. It prepares dependencies, checks setup, compiles all configured repositories, and packages a Windows setup EXE and Linux AppImage. Successful installers and failure logs are retained as artifacts. Binary caches reduce subsequent build time.
 
 Before distribution, validate the full project on each actual host, install or extract the resulting artifact on a clean machine, launch the application, and exercise its configured plug-ins and WebEngine content. Signing/notarization and older OS compatibility are separate release checks.
+
+The source privacy/portability audit also runs in CI. Run `python scripts/common/repository/audit.py` before publishing a source copy. The Activity browser checks cover whole-row selection, Shift ranges, stable scrolling and DOM nodes across polling, and the absence of pagination.
