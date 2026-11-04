@@ -171,19 +171,23 @@ mkdir -p install_universal_static/share/cmake/hdf5
 
 cat > install_universal_static/share/cmake/hdf5/hdf5-targets.cmake <<'EOL'
 # Imported targets
+if(NOT TARGET ZLIB::ZLIB)
+  find_package(ZLIB CONFIG REQUIRED)
+endif()
 if(NOT TARGET hdf5::hdf5-static)
   add_library(hdf5::hdf5-static STATIC IMPORTED)
   set_target_properties(hdf5::hdf5-static PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "\${CMAKE_CURRENT_LIST_DIR}/../../../include"
-    IMPORTED_LOCATION "\${CMAKE_CURRENT_LIST_DIR}/../../lib/libhdf5.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../../../include"
+    IMPORTED_LOCATION "${CMAKE_CURRENT_LIST_DIR}/../../../lib/libhdf5.a"
+    INTERFACE_LINK_LIBRARIES ZLIB::ZLIB
   )
 endif()
 
 if(NOT TARGET hdf5::hdf5_cpp-static)
   add_library(hdf5::hdf5_cpp-static STATIC IMPORTED)
   set_target_properties(hdf5::hdf5_cpp-static PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "\${CMAKE_CURRENT_LIST_DIR}/../../../include"
-    IMPORTED_LOCATION "\${CMAKE_CURRENT_LIST_DIR}/../../lib/libhdf5_cpp.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../../../include"
+    IMPORTED_LOCATION "${CMAKE_CURRENT_LIST_DIR}/../../../lib/libhdf5_cpp.a"
     INTERFACE_LINK_LIBRARIES "hdf5::hdf5-static"
   )
 endif()
@@ -191,8 +195,8 @@ endif()
 if(NOT TARGET hdf5::hdf5_hl-static)
   add_library(hdf5::hdf5_hl-static STATIC IMPORTED)
   set_target_properties(hdf5::hdf5_hl-static PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "\${CMAKE_CURRENT_LIST_DIR}/../../../include"
-    IMPORTED_LOCATION "\${CMAKE_CURRENT_LIST_DIR}/../../lib/libhdf5_hl.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../../../include"
+    IMPORTED_LOCATION "${CMAKE_CURRENT_LIST_DIR}/../../../lib/libhdf5_hl.a"
     INTERFACE_LINK_LIBRARIES "hdf5::hdf5-static"
   )
 endif()
@@ -200,8 +204,8 @@ endif()
 if(NOT TARGET hdf5::hdf5_hl_cpp-static)
   add_library(hdf5::hdf5_hl_cpp-static STATIC IMPORTED)
   set_target_properties(hdf5::hdf5_hl_cpp-static PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "\${CMAKE_CURRENT_LIST_DIR}/../../../include"
-    IMPORTED_LOCATION "\${CMAKE_CURRENT_LIST_DIR}/../../lib/libhdf5_hl_cpp.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../../../include"
+    IMPORTED_LOCATION "${CMAKE_CURRENT_LIST_DIR}/../../../lib/libhdf5_hl_cpp.a"
     INTERFACE_LINK_LIBRARIES "hdf5::hdf5_cpp-static;hdf5::hdf5_hl-static"
   )
 endif()
@@ -214,8 +218,8 @@ set(hdf5_VERSION "${HDF5_VERSION}")
 set(HDF5_VERSION "${HDF5_VERSION}")
 set(hdf5_INCLUDE_DIRS "\${CMAKE_CURRENT_LIST_DIR}/../../../include")
 set(HDF5_INCLUDE_DIRS "\${CMAKE_CURRENT_LIST_DIR}/../../../include")
-set(hdf5_LIBRARY_DIRS "\${CMAKE_CURRENT_LIST_DIR}/../../lib")
-set(HDF5_LIBRARY_DIRS "\${CMAKE_CURRENT_LIST_DIR}/../../lib")
+set(hdf5_LIBRARY_DIRS "\${CMAKE_CURRENT_LIST_DIR}/../../../lib")
+set(HDF5_LIBRARY_DIRS "\${CMAKE_CURRENT_LIST_DIR}/../../../lib")
 
 include("\${CMAKE_CURRENT_LIST_DIR}/hdf5-targets.cmake")
 
