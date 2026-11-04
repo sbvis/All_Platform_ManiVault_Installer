@@ -128,3 +128,21 @@ Icon?
 ._*
 .AppleDouble/
 .LSOverride
+
+# Private keys and account credentials are supplied locally, never in source
+.ssh/
+.aws/
+.azure/
+.secrets/
+.netrc
+.npmrc
+.pypirc
+id_rsa
+id_ed25519
+id_ecdsa
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+/installer_inbox/

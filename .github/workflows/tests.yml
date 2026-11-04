@@ -26,6 +26,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Python requirements
         run: python -m pip install -r requirements.txt
+      - name: Source privacy and portability audit
+        run: python scripts/common/repository/audit.py
       - name: Unit and integration checks
         run: python -m unittest discover -s tests
       - name: Script compilation

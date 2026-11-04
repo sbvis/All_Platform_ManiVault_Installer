@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f5f7fb" />
     <title>ManiVault Studio</title>
-    <link rel="stylesheet" href="/ui/styles.css?v=20" />
+    <link rel="stylesheet" href="/ui/styles.css?v=21" />
   </head>
   <body class="page-loading">
     <div
@@ -568,8 +568,7 @@
                   <div class="activity-history-grid">
                     <div>
                       <div class="run-selection-tools"><button class="btn icon-action" onclick="selectFinishedRuns()" title="Select all finished runs" aria-label="Select all finished runs">☑</button><button class="btn icon-action" onclick="clearRunSelection()" title="Clear run selection" aria-label="Clear run selection">☐</button><span id="runSelectionCount" class="small" aria-live="polite">0 selected</span><button id="deleteSelectedRuns" class="btn danger icon-action" onclick="deleteSelectedRuns()" title="Delete selected runs and their logs" aria-label="Delete selected runs and their logs" disabled><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button></div>
-                      <div id="runs" class="run-list"></div>
-                      <div id="runsPager" class="pager"></div>
+                      <div id="runs" class="run-list" role="listbox" aria-label="Activity runs" aria-multiselectable="true" onpointerenter="runListPointerInside=true" onpointerleave="runListPointerInside=false"></div>
                     </div>
                     <div id="detail" class="detail">
                       <div class="empty">Select a run.</div>
@@ -608,6 +607,6 @@
       </div>
     </dialog>
     <div id="appTooltip" role="tooltip" hidden></div>
-    <script src="/ui/app.js?v=21" defer></script>
+    <script src="/ui/app.js?v=22" defer></script>
   </body>
 </html>

@@ -47,7 +47,7 @@ The same actions work on all three operating systems. Folder browsing, opening f
 
 Native triplets preserve static/shared linkage choices. OpenMP comes from the native compiler; Windows printing uses Qt's native support instead of POSIX CUPS. Version edits invalidate affected dependency identities rather than treating an old output folder as ready.
 
-**Uninstall** retains registration and project requirements. Mac outputs use recovery storage; native packages can be restored from vcpkg's binary cache. Installed dependent libraries block unsafe uninstalls. `if-missing`, `always`, and `skip` modes are supported; skip mode checks readiness before proceeding.
+**Uninstall** retains registration and project requirements. Mac outputs use recovery storage; native packages can be restored from vcpkg's binary cache. Removing a prerequisite presents its installed dependents in removal order and requires confirmation. `if-missing`, `always`, and `skip` modes are supported; skip mode checks readiness before proceeding.
 
 See [projects and dependencies](docs/projects-and-dependencies.md) and [platform setup](docs/platforms.md).
 
@@ -61,9 +61,15 @@ Machine settings, history, and full output live in ignored `installer_database/l
 
 Do not copy `.venv` or build directories to another computer. The launcher replaces incompatible copied environments. Use a shared vcpkg binary cache through `VCPKG_BINARY_SOURCES` when appropriate.
 
+## Share, fork, or move this repository
+
+No personal GitHub token or repository-specific secret is required in the tracked source. The workflows follow the current repository automatically. Changing the installer repository's remote does not require editing application code.
+
+Use a normal clone or a source-only `git archive` when sharing. Keep generated data and credentials out of the copy. The [sharing and migration guide](docs/sharing.md) covers a new remote, a fresh repository without old history, application-source changes, credentials, and clean-machine setup. Run `python scripts/common/repository/audit.py` before publishing.
+
 ## Command line
 
-Use the same Python interpreter as the launcher:
+Use the same Python environment as the launcher. After opening the app once, macOS/Linux users can activate it with `source .venv/bin/activate`, then use the commands below. On Windows Command Prompt, activate it with `.venv\Scripts\activate.bat`. In PowerShell, call `.\.venv\Scripts\python.exe` in place of `python` to avoid activation-policy changes:
 
 ```sh
 python scripts/installer_engine.py list

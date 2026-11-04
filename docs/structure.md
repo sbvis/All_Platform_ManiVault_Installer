@@ -18,6 +18,7 @@ scripts/
     workflow/                                   Clone/build/package orchestration
     dependencies/                               Catalog resolution, caches, recipes, patches
     profiles/                                   Configuration validation and exports
+    repository/                                 Source privacy and portability audit
     lib/                                        Source fingerprinting
     native_backend.py                           Windows/Linux CMake orchestration
     downloads.py / packaging.py                 Verified downloads and atomic publishing

@@ -136,3 +136,33 @@ for (const [name, architecture] of [['macos', 'arm64'], ['windows', 'x64'], ['li
   }
 }
 console.log('Rendered project card checks passed.');
+const selectionNodes = new Map();
+const selectionContext = vm.createContext({
+  state: {runs: [1,2,3,4,5].map((id) => ({'Run ID': 'r'+id, Status: id===3?'running':'succeeded'}))},
+  $: (selector) => {
+    if (!selectionNodes.has(selector)) selectionNodes.set(selector,{scrollTop:0,querySelectorAll:()=>[]});
+    return selectionNodes.get(selector);
+  },
+  selectedRun: '',
+  selectRun() {},
+});
+vm.runInContext(source.slice(source.indexOf('const runSelections = new Set();'),source.indexOf('async function deleteSelectedRuns()')),selectionContext);
+vm.runInContext('function drawRuns(){updateRunSelectionUI();}',selectionContext);
+const selectedIds = () => Array.from(vm.runInContext('[...runSelections]',selectionContext)).sort();
+const click = {type:'click',shiftKey:false,preventDefault(){}};
+selectionContext.selectActivityRun(click,'r5');
+assert.deepEqual(selectedIds(),['r5']);
+selectionContext.selectActivityRun({...click,shiftKey:true},'r2');
+assert.deepEqual(selectedIds(),['r2','r4','r5']);
+selectionContext.selectActivityRun(click,'r4');
+assert.deepEqual(selectedIds(),['r2','r5']);
+selectionContext.selectActivityRun(click,'r3');
+assert.deepEqual(selectedIds(),['r2','r5']);
+selectionContext.clearRunSelection();
+selectionContext.selectActivityRun(click,'r1');
+selectionContext.selectActivityRun({...click,shiftKey:true},'r5');
+assert.deepEqual(selectedIds(),['r1','r2','r4','r5']);
+const oldOrder=Array.from(selectionContext.orderedActivityRuns(),row=>row['Run ID']);
+selectionContext.state.runs.push({'Run ID':'r6',Status:'running'});
+assert.deepEqual(Array.from(selectionContext.orderedActivityRuns(),row=>row['Run ID']),[...oldOrder,'r6']);
+console.log('Whole-row, Shift range, active-run protection, and stable run ordering checks passed.');

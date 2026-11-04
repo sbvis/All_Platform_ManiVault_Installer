@@ -681,14 +681,56 @@ function tag(status) {
           : "warning";
 }
 const runSelections = new Set();
+let runSelectionAnchor = null;
+let runDisplayIds = [];
+let runListPointerInside = false;
 function runIsFinished(run) {
   return !["running", "paused"].includes(String(run.Status || "").toLowerCase());
 }
-function toggleRunSelection(id, checked) {
-  const run = (state.runs || []).find((row) => String(row["Run ID"]) === id);
+function orderedActivityRuns() {
+  const rows = [...(state.runs || [])].reverse();
+  const byId = new Map(rows.map((row) => [String(row["Run ID"]), row]));
+  runDisplayIds = runDisplayIds.filter((id) => byId.has(id));
+  const known = new Set(runDisplayIds);
+  const added = rows.map((row) => String(row["Run ID"])).filter((id) => !known.has(id));
+  // Incoming runs must not move a row while the user is selecting or scrolling.
+  if (runListPointerInside || runSelections.size || ($("#runs")?.scrollTop || 0) > 0)
+    runDisplayIds.push(...added);
+  else runDisplayIds.unshift(...added);
+  return runDisplayIds.map((id) => byId.get(id));
+}
+function runSelectionRange(rows, anchor, target) {
+  const ids = rows.map((row) => String(row["Run ID"]));
+  const first = ids.indexOf(anchor), last = ids.indexOf(target);
+  return first < 0 || last < 0 ? [target] : rows.slice(Math.min(first,last),Math.max(first,last)+1)
+    .filter(runIsFinished).map((row) => String(row["Run ID"]));
+}
+function updateRunSelectionUI() {
+  const container = $("#runs");
+  for (const row of container.querySelectorAll(".run[data-run-id]")) {
+    const id = row.dataset.runId;
+    row.classList.toggle("selected", runSelections.has(id));
+    row.classList.toggle("viewing", id === selectedRun);
+    row.setAttribute("aria-selected", String(runSelections.has(id)));
+    row.querySelector('input[type="checkbox"]').checked = runSelections.has(id);
+  }
+  $("#deleteSelectedRuns").disabled = !runSelections.size;
+  $("#runSelectionCount").textContent = `${runSelections.size} selected`;
+}
+function toggleRunSelection(id, checked, event = {}) {
+  const rows = orderedActivityRuns();
+  const run = rows.find((row) => String(row["Run ID"]) === id);
   if (!run || !runIsFinished(run)) return;
-  checked ? runSelections.add(id) : runSelections.delete(id);
-  drawRuns();
+  const ids = event.shiftKey && runSelectionAnchor ? runSelectionRange(rows,runSelectionAnchor,id) : [id];
+  ids.forEach((key) => checked ? runSelections.add(key) : runSelections.delete(key));
+  if (!event.shiftKey || !runSelectionAnchor) runSelectionAnchor = id;
+  updateRunSelectionUI();
+}
+function selectActivityRun(event, id, checked) {
+  if (event.type === "keydown" && ![" ", "Enter"].includes(event.key)) return;
+  if (event.type === "keydown" || (event.shiftKey && typeof checked !== "boolean")) event.preventDefault();
+  toggleRunSelection(id, typeof checked === "boolean" ? checked : !runSelections.has(id), event);
+  selectRun(id);
 }
 function selectFinishedRuns() {
   (state.runs || []).filter(runIsFinished).forEach((row) => runSelections.add(String(row["Run ID"])));
@@ -696,6 +738,7 @@ function selectFinishedRuns() {
 }
 function clearRunSelection() {
   runSelections.clear();
+  runSelectionAnchor = null;
   drawRuns();
 }
 async function deleteSelectedRuns() {
@@ -710,33 +753,23 @@ async function deleteSelectedRuns() {
   } catch (error) { message(error.message, "error"); }
 }
 function drawRuns() {
-  const runs = state.runs || [];
+  const runs = orderedActivityRuns();
   const selectable = new Set(runs.filter(runIsFinished).map((row) => String(row["Run ID"])));
   for (const id of runSelections) if (!selectable.has(id)) runSelections.delete(id);
-  $("#deleteSelectedRuns").disabled = !runSelections.size;
-  $("#runSelectionCount").textContent = `${runSelections.size} selected`;
+  if (!selectable.has(runSelectionAnchor)) runSelectionAnchor = null;
   $("#runCount").textContent = `${runs.length} saved runs`;
-  if (!runs.length) {
-    $("#runsPager").innerHTML = "";
-    $("#runs").innerHTML =
-      '<div class="empty">No activity yet. Run a setup check to start.</div>';
-    return;
-  }
-  const runSignature = JSON.stringify([
-    runs,
-    [...runSelections],
-    selectedRun,
-    listPages.runs?.index || 0,
-    fittedPageSize("runs"),
-  ]);
-  if ($("#runs").dataset.signature === runSignature) return;
-  $("#runs").dataset.signature = runSignature;
-  $("#runs").innerHTML = pageRows("runs", [...runs].reverse())
-    .map((r) => {
+  const container = $("#runs");
+  const signature = JSON.stringify(runs.map((r) => [r["Run ID"],r["Profile ID"],r.Action,r.Status,r["Started UTC"]]));
+  if (container.dataset.signature !== signature) {
+    const scroll = container.scrollTop;
+    container.dataset.signature = signature;
+    container.innerHTML = runs.length ? runs.map((r) => {
       const id = String(r["Run ID"]);
-      return `<div class="run ${id === selectedRun ? "selected" : ""}" onclick="selectRun('${esc(id)}')"><label class="run-select" onclick="event.stopPropagation()"><input type="checkbox" aria-label="Select ${esc(r["Profile ID"])} ${esc(r.Action)} run ${esc(id)}" ${runSelections.has(id) ? "checked" : ""} ${runIsFinished(r) ? "" : 'disabled title="Active runs cannot be deleted"'} onchange="toggleRunSelection('${esc(id)}',this.checked)"></label><span class="run-name">${esc(r["Profile ID"])} · ${esc(r.Action)}</span><span class="badge ${tag(r.Status)}">${esc(String(r.Status || "").replaceAll("-", " "))}</span><span class="run-date">${esc(dateLabel(r["Started UTC"]))}</span><span></span></div>`;
-    })
-    .join("");
+      return `<div class="run" data-run-id="${esc(id)}" role="option" tabindex="0" aria-selected="false" title="${esc(r["Profile ID"])} · ${esc(r.Action)} — click to select; Shift-click to select a range" onclick="selectActivityRun(event,'${esc(id)}')" onkeydown="selectActivityRun(event,'${esc(id)}')" onmousedown="if(event.shiftKey) event.preventDefault()"><span class="run-select"><input type="checkbox" aria-label="Select ${esc(r["Profile ID"])} ${esc(r.Action)} run ${esc(id)}" ${runIsFinished(r) ? "" : 'disabled title="Active runs cannot be deleted"'} onclick="event.stopPropagation(); selectActivityRun(event,'${esc(id)}',this.checked)" onkeydown="event.stopPropagation()"></span><span class="run-name">${esc(r["Profile ID"])} · ${esc(r.Action)}</span><span class="badge ${tag(r.Status)}">${esc(String(r.Status || "").replaceAll("-", " "))}</span><span class="run-date">${esc(dateLabel(r["Started UTC"]))}</span></div>`;
+    }).join("") : '<div class="empty">No activity yet. Run a setup check to start.</div>';
+    container.scrollTop = scroll;
+  }
+  updateRunSelectionUI();
 }
 async function selectRun(id) {
   selectedRun = id;
