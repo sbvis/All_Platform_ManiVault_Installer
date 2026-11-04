@@ -70,8 +70,8 @@ DRY_RUN=true python3 "$SCRIPT_DIR/profiles/validate_profile.py"
  
 : "${FOLDER_ICONS_DIR:=$INSTALLER_MATERIALS/folderIcons-cytosplore}"
 : "${APPLY_FOLDER_ICONS:=true}"
-: "${LICENSE_DIR:=$WORKSPACE_ROOT/installer_materials/common/license}"
-: "${ASSETS_DIR:=$WORKSPACE_ROOT/installer_materials/common/assets}"
+: "${LICENSE_DIR:=$INSTALLER_MATERIALS_ROOT/license}"
+: "${ASSETS_DIR:=$INSTALLER_MATERIALS_ROOT/assets}"
 : "${EXCLUDED_PLUGINS:=}"
 
 # Only set defaults if variable is unset (not if empty)

@@ -122,3 +122,9 @@ pip-wheel-metadata/
 *.sln.docstates
 compile_commands.json
 Testing/Temporary/
+
+# Finder custom-icon resource forks and AppleDouble sidecars
+Icon?
+._*
+.AppleDouble/
+.LSOverride

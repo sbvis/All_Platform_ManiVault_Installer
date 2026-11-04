@@ -351,7 +351,7 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
         "APP_ICON_FILE": asset_path("App icon", base / "appimage-manivault.icns"), "DMG_BACKGROUND_IMAGE": asset_path("DMG background", base / "dmg-background-manivault.png"),
         "FOLDER_ICONS_DIR": asset_path("Folder icons directory", base / "folderIcons-manivault"), "APPLY_FOLDER_ICONS": "true" if truth(asset.get("Apply folder icons")) else "false",
         "MAIN_FOLDER_ICON_FILE": asset_path("Main folder icon", base / "main-folder-icon.png"),
-        "LICENSE_DIR": asset_path("License directory", ROOT / "installer_materials" / "common" / "license"), "ASSETS_DIR": asset_path("Assets directory", ROOT / "installer_materials" / "common" / "assets"),
+        "LICENSE_DIR": asset_path("License directory", base / "license"), "ASSETS_DIR": asset_path("Assets directory", base / "assets"),
         "MIN_CORE_VERSION_MAJOR": core_parts.group(1), "MIN_CORE_VERSION_MINOR": core_parts.group(2),
         "MIN_CORE_VERSION_PATCH": core_parts.group(3), "MIN_CORE_VERSION_SUFFIX": core_parts.group(4),
         "DATAPLUGIN_REPOS": repo_json(data), "PLUGIN_REPOS": repo_json(plugins), "RUN_COMMON_DEPENDENCY_BUILDS": "false", "PACKAGE_INSTALLER": "false",

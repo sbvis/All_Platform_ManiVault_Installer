@@ -20,6 +20,7 @@ class GitignoreTests(unittest.TestCase):
             'scripts/.locks/shared-dependencies.lock', 'ui/.DS_Store', 'Desktop.ini',
             'scripts/platforms/macos/project_profiles/generated.env', '.env.local',
             'download.tar.gz.part.123', 'reports/app.dSYM/Contents/Info.plist',
+            'installer_materials/projects/example/._icon.png', 'assets/IconX',
         ]
         kept = [
             'Start.cmd', '.manivault-root', 'README.md', 'requirements.txt',
@@ -37,3 +38,16 @@ class GitignoreTests(unittest.TestCase):
                                     input='\n'.join(ignored + kept) + '\n', text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(set(result.stdout.splitlines()), set(ignored))
+
+    def test_tracked_source_paths_can_be_checked_out_on_windows(self):
+        if not (ROOT / '.git').exists():
+            self.skipTest('No project Git metadata')
+        result = subprocess.run(['git', '-C', str(ROOT), 'ls-files', '-z'], capture_output=True, check=True)
+        for relative in result.stdout.decode('utf-8').split('\0'):
+            if not relative or not (ROOT / relative).exists():
+                continue
+            with self.subTest(path=relative):
+                for part in relative.split('/'):
+                    self.assertFalse(any(ord(char) < 32 or char in '<>:"\\|?*' for char in part), relative)
+                    self.assertEqual(part, part.rstrip(' .'), relative)
+                    self.assertNotIn(part.split('.')[0].upper(), {'CON', 'PRN', 'AUX', 'NUL', *('COM'+str(i) for i in range(1,10)), *('LPT'+str(i) for i in range(1,10))}, relative)
