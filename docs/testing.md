@@ -1,0 +1,31 @@
+# Testing and release validation
+
+Run:
+
+```sh
+python -m unittest discover -s tests
+python -m compileall -q installer_runtime scripts
+```
+
+## Automated coverage
+
+- Launcher version checks, isolated environments, installation failure, and argument forwarding.
+- Host/architecture detection, Windows terminal commands, Visual Studio discovery, and native installer selection.
+- Relative workspace paths, spaces in paths, clean-build boundaries, and source/build/install ordering.
+- Dependency closure, cycles, missing registrations, exact version pins, retained packages, package receipts, and static/shared linkage selection.
+- Lock exclusion, interrupted-run recording, stale process protection, and bounded summaries/full logs.
+- Download retries, invalid archives, checksum validation, cached outputs, and previous-version preservation.
+- Windows NSIS configuration and Linux AppDir/WebEngine resource assembly using fixtures.
+- Atomic installer publishing: failed packaging cannot replace a previous release.
+- A real small CMake configure/build/install/run fixture on available native compilers.
+- Existing Mac-specific dependency and workflow regression cases on Unix test hosts.
+
+Fixtures verify orchestration and packaging inputs; they are not a substitute for compiling all real projects and launching their installed applications. Mac-only shell/signal fixtures are skipped on Windows, where native adapter tests apply instead.
+
+## CI
+
+`.github/workflows/tests.yml` runs on macOS, Windows, and Ubuntu 24.04. Native package resolution runs on its own host rather than pretending the Mac is a Windows/Linux compiler.
+
+`.github/workflows/native-release.yml` is manually triggered with a configured project ID. It prepares dependencies, checks setup, compiles all configured repositories, and packages a Windows setup EXE and Linux AppImage. Successful installers and failure logs are retained as artifacts. Binary caches reduce subsequent build time.
+
+Before distribution, validate the full project on each actual host, install or extract the resulting artifact on a clean machine, launch the application, and exercise its configured plug-ins and WebEngine content. Signing/notarization and older OS compatibility are separate release checks.

@@ -1,0 +1,109 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Installer: check setup",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "scripts/installer_engine.py",
+        "check",
+        "${input:projectProfile}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "windows": {
+        "command": "python"
+      }
+    },
+    {
+      "label": "Installer: preview build",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "scripts/installer_engine.py",
+        "full",
+        "${input:projectProfile}",
+        "--dry-run"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "windows": {
+        "command": "python"
+      }
+    },
+    {
+      "label": "macOS Native build (manivault-installer)",
+      "type": "shell",
+      "command": "./scripts/platforms/macos/debug/debug_project.sh --build-only --arch native manivault-installer",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "macOS Native build (cytosplore-installer)",
+      "type": "shell",
+      "command": "./scripts/platforms/macos/debug/debug_project.sh --build-only --arch native cytosplore-installer",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "macOS Native build (manivault-installer-main)",
+      "type": "shell",
+      "command": "./scripts/platforms/macos/debug/debug_project.sh --build-only --arch native manivault-installer-main",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "macOS Native build (debug-simple)",
+      "type": "shell",
+      "command": "./scripts/platforms/macos/debug/debug_project.sh --build-only --arch native debug-simple",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "projectProfile",
+      "type": "pickString",
+      "description": "Choose a project from the installer database",
+      "options": [
+        "cytosplore-patchseq",
+        "cytosplore-viewer",
+        "cytosplore-viewer-master",
+        "debug-simple",
+        "default",
+        "manivault-studio",
+        "manivault-studio-main"
+      ],
+      "default": "manivault-studio"
+    }
+  ]
+}
