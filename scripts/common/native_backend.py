@@ -357,6 +357,9 @@ vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")
             source = resolve(self.project.get('Core source directory', ''), self.source / name) if repo.get('Group') == 'core' else self.source / name
             if not self.dry_run and not (source / 'CMakeLists.txt').is_file():
                 raise RuntimeError(f'Missing CMake project: {name}. Clone repositories first.')
+            if not self.dry_run and repo.get('Group') == 'core':
+                from scripts.common.dependencies.core_sources import seed_core_sources
+                seed_core_sources(source, ROOT / 'libraries', ROOT / 'installer_database/source_pins.json')
             self.configure_build(source, self.build / name, self.install,
                 ['-DMV_INSTALL_DIR=' + str(self.install), '-DManiVault_DIR=' + str(self.install / 'cmake/mv'),
                  '-DQt6_DIR=' + str(self.prefix / 'share/Qt6'), '-DHDILib_DIR=' + str(self.hdi / 'lib/cmake/HDILib')])

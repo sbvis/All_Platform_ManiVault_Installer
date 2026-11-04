@@ -114,3 +114,5 @@ Installing a library shows missing prerequisites in build order before starting.
 ## Activity history
 
 Click a run row or its checkbox to toggle selection. Shift-click selects a range. The run list scrolls without pagination, and selection stays in place during polling. The compact toolbar selects all finished runs, clears selection, or deletes the selected history and log files. Hover over an icon for its action. Active runs cannot be deleted, and installer files are kept. Summaries wrap long paths and can be resized vertically.
+
+Core also requires the pinned `biovault_bfloat16` header source. It is assigned to each configured project and installed automatically during dependency preparation. Its header and license must exist, not only a version marker. Core's generated external-source folder is seeded before configuration on each platform. Do not remove a source registration solely because it is header-only or downloaded into Core's external folder.
