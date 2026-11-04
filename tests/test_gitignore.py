@@ -34,10 +34,10 @@ class GitignoreTests(unittest.TestCase):
             root = Path(directory)
             shutil.copy2(ROOT / '.gitignore', root / '.gitignore')
             subprocess.run(['git', 'init', '-q', directory], check=True)
-            result = subprocess.run(['git', '-C', directory, 'check-ignore', '--no-index', '--stdin'],
-                                    input='\n'.join(ignored + kept) + '\n', text=True, capture_output=True)
+            result = subprocess.run(['git', '-C', directory, 'check-ignore', '--no-index', '--stdin', '-z'],
+                                    input=('\0'.join(ignored + kept) + '\0').encode(), capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(set(result.stdout.splitlines()), set(ignored))
+            self.assertEqual(set(result.stdout.decode().rstrip("\0").split("\0")), set(ignored))
 
     def test_tracked_source_paths_can_be_checked_out_on_windows(self):
         if not (ROOT / '.git').exists():
