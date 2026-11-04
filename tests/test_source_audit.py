@@ -21,3 +21,11 @@ class SourceAuditTests(unittest.TestCase):
             data = json.dumps({'records': [{'Build root': value}]})
             self.assertTrue(inspect_configuration('installer_database/projects.json', data))
         self.assertEqual(inspect_configuration('installer_database/projects.json', json.dumps({'records': [{'Build root': 'builds/example'}]})), [])
+
+    def test_posix_absolute_paths_are_detected_with_windows_path_semantics(self):
+        from pathlib import PureWindowsPath
+        from unittest.mock import patch
+        from scripts.common.repository import audit as module
+        with patch.object(module, 'Path', PureWindowsPath):
+            self.assertTrue(module.inspect_configuration('installer_database/projects.json',
+                json.dumps({'records': [{'Build root': '/private/work/build'}]})))
