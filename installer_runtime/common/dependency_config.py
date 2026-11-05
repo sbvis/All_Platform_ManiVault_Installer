@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-VERSION_VARIABLES = {'openmp': 'OPENMP_VERSION', 'lz4': 'LZ4_VERSION', 'flann': 'FLANN_VERSION',
+VERSION_VARIABLES = {'openssl': 'OPENSSL_VERSION', 'openmp': 'OPENMP_VERSION', 'lz4': 'LZ4_VERSION', 'flann': 'FLANN_VERSION',
                      'cups': 'CUPS_VERSION', 'qads': 'QADS_TAG', 'fmt': 'FMT_VERSION',
                      'glfw': 'GLFW_VERSION', 'libpng': 'LIBPNG_VERSION', 'imagemagick': 'IMAGEMAGICK_VERSION'}
 
@@ -43,6 +43,12 @@ def identity(entry: dict, entries: list[dict], seen: set | None = None) -> str:
     by_name = {item['name']: item for item in entries}
     value = {key: entry.get(key) for key in ('name', 'version', 'script', 'linkage', 'recipe', 'artifacts', 'runtimeArtifacts')}
     value['requires'] = {name: identity(by_name[name], entries, seen) for name in entry.get('requires', [])}
+    if name == 'hdilib-vulkan':
+        # This dependency intentionally bypasses vcpkg. Invalidate its receipt
+        # when the direct recipe changes, just as vcpkg invalidates port caches.
+        recipe = Path(__file__).resolve().parents[2] / 'scripts/platforms/macos/dependencies' / str(entry.get('script', ''))
+        if recipe.is_file():
+            value['recipeSha256'] = hashlib.sha256(recipe.read_bytes()).hexdigest()
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 

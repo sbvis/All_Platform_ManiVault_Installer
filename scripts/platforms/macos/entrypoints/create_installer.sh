@@ -10,6 +10,8 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPTS_ROOT="$WORKSPACE_ROOT/scripts"
 export SCRIPTS_ROOT
+MANIVAULT_PYTHON="${MANIVAULT_PYTHON:-$(command -v python3)}"
+export MANIVAULT_PYTHON
 
 PROFILE_INPUT="${1:-default}"
 if [ -f "$PROFILE_INPUT" ]; then
@@ -45,7 +47,7 @@ export DEPENDENCY_MANIFEST_FILE
 export MIN_CORE_VERSION_MAJOR MIN_CORE_VERSION_MINOR MIN_CORE_VERSION_PATCH
 export DATAPLUGIN_REPOS PLUGIN_REPOS
 export QT_VERSION QT_DIR VULKAN_SDK_VERSION VULKAN_SDK
-DRY_RUN=true python3 "$SCRIPT_DIR/profiles/validate_profile.py"
+DRY_RUN=true "$MANIVAULT_PYTHON" "$SCRIPTS_ROOT/common/profiles/validate_profile.py"
 
 : "${PROFILE_NAME:=default}"
 : "${PROJECT_FOLDER_NAME:=$PROFILE_NAME}"
@@ -65,13 +67,13 @@ DRY_RUN=true python3 "$SCRIPT_DIR/profiles/validate_profile.py"
 : "${MIN_CORE_VERSION_SUFFIX:=}"
 : "${INSTALLER_MATERIALS_ROOT:=$WORKSPACE_ROOT/installer_materials/projects/${PROFILE_NAME:-default}}"
 : "${INSTALLER_MATERIALS:=$INSTALLER_MATERIALS_ROOT}"
-: "${APP_ICON_FILE:=$INSTALLER_MATERIALS/appimage-cytosplore.icns}"
-: "${DMG_BACKGROUND_IMAGE:=$INSTALLER_MATERIALS/dmg-background-cytosplore.png}"
+: "${APP_ICON_FILE=$INSTALLER_MATERIALS/appimage-cytosplore.icns}"
+: "${DMG_BACKGROUND_IMAGE=$INSTALLER_MATERIALS/dmg-background-cytosplore.png}"
  
-: "${FOLDER_ICONS_DIR:=$INSTALLER_MATERIALS/folderIcons-cytosplore}"
+: "${FOLDER_ICONS_DIR=$INSTALLER_MATERIALS/folderIcons-cytosplore}"
 : "${APPLY_FOLDER_ICONS:=true}"
-: "${LICENSE_DIR:=$INSTALLER_MATERIALS_ROOT/license}"
-: "${ASSETS_DIR:=$INSTALLER_MATERIALS_ROOT/assets}"
+: "${LICENSE_DIR=$INSTALLER_MATERIALS_ROOT/license}"
+: "${ASSETS_DIR=$INSTALLER_MATERIALS_ROOT/assets}"
 : "${EXCLUDED_PLUGINS:=}"
 
 # Only set defaults if variable is unset (not if empty)

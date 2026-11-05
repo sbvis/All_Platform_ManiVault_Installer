@@ -1475,6 +1475,105 @@
       "Ref": "release/core_bican_bg/bican_bg",
       "Clone URL": "https://github.com/ManiVaultStudio/ATACViewPlugin.git",
       "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 1,
+      "Group": "core",
+      "Repository": "core",
+      "Ref": "feature/lazy-pointdata",
+      "Clone URL": "https://github.com/ManiVaultStudio/core.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 2,
+      "Group": "data_plugin",
+      "Repository": "XSCTreeData",
+      "Ref": "master",
+      "Clone URL": "https://github.com/ManiVaultStudio/XSCTreeData.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 3,
+      "Group": "data_plugin",
+      "Repository": "XSCTreeMetaData",
+      "Ref": "master",
+      "Clone URL": "https://github.com/ManiVaultStudio/XSCTreeMetaData.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 7,
+      "Group": "plugin",
+      "Repository": "HDF5Loader",
+      "Ref": "feature/lazy-pointdata",
+      "Clone URL": "https://github.com/ManiVaultStudio/HDF5Loader.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 15,
+      "Group": "plugin",
+      "Repository": "ExtCsvLoader",
+      "Ref": "main",
+      "Clone URL": "https://github.com/ManiVaultStudio/ExtCsvLoader.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 23,
+      "Group": "plugin",
+      "Repository": "Scatterplot",
+      "Ref": "master",
+      "Clone URL": "https://github.com/ManiVaultStudio/Scatterplot.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 26,
+      "Group": "plugin",
+      "Repository": "ChartLegendViewPlugin",
+      "Ref": "master",
+      "Clone URL": "https://github.com/ManiVaultStudio/ChartLegendViewPlugin.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 31,
+      "Group": "plugin",
+      "Repository": "XSCPhyTVuPlugin",
+      "Ref": "feature/lazy-pointdata",
+      "Clone URL": "https://github.com/ManiVaultStudio/XSCPhyTVuPlugin.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 32,
+      "Group": "plugin",
+      "Repository": "XSCLoaderPlugin",
+      "Ref": "master",
+      "Clone URL": "https://github.com/ManiVaultStudio/XSCLoaderPlugin.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 33,
+      "Group": "plugin",
+      "Repository": "XSCClusterRankPlugin",
+      "Ref": "feature/lazy-pointdata",
+      "Clone URL": "https://github.com/ManiVaultStudio/XSCClusterRankPlugin.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 34,
+      "Group": "plugin",
+      "Repository": "XSCGeneDetectPlugin",
+      "Ref": "feature/lazy-pointdata",
+      "Clone URL": "https://github.com/ManiVaultStudio/XSCGeneDetectPlugin.git",
+      "Enabled": true
     }
   ]
 }

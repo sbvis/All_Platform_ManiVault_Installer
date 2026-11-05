@@ -179,18 +179,28 @@ build_plugin() {
             return 1
         fi
 
-        python3 - "$umap_dependencies_file" <<'PYTHON'
+        python3 - "$umap_dependencies_file" "$WORKSPACE_ROOT/installer_database/source_pins.json" "$LIBRARIES_ROOT" <<'PYTHON'
 from pathlib import Path
+import json
 import re
 import sys
 
 path = Path(sys.argv[1])
 text = path.read_text()
 
-# These dependencies are patched centrally by the installer registry.
-# Use the unpatched CPM helper in the plugin overlay to avoid applying
-# the original plugin-local patches a second time.
-dependencies = ("umappp", "knncolle_hnsw", "knncolle_annoy")
+# Suppress an upstream patch only when an installed central source actually
+# supplies that patch. Other transitive dependencies must keep their patches.
+registry = json.loads(Path(sys.argv[2]).read_text())["dependencies"]
+libraries = Path(sys.argv[3])
+dependencies = []
+for entry in registry:
+    if entry["name"] not in {"umappp", "knncolle_hnsw", "knncolle_annoy"} or not entry.get("patch_file"):
+        continue
+    source = libraries / entry["source"]
+    marker = source / entry.get("version_file", ".installer-version")
+    expected = entry.get("version") or entry.get("git_tag")
+    if source.is_dir() and marker.is_file() and marker.read_text().strip() == expected:
+        dependencies.append(entry["name"])
 
 for name in dependencies:
     pattern = re.compile(
@@ -235,6 +245,18 @@ PYTHON
 
         SOURCE_DIR="$override_source"
         BUILD_DIR="$BUILD_ROOT/UMAP-Plugin-overlay"
+    fi
+
+    if [[ "$repo" == "JupyterPlugin" ]]; then
+        local jupyter_overlay="$BUILD_ROOT/_source_overrides/JupyterPlugin"
+        local jupyter_time_state="$BUILD_ROOT/.source-times-JupyterPlugin.json"
+        python3 "$SCRIPTS_ROOT/common/lib/source_timestamps.py" begin "$jupyter_overlay" "$jupyter_time_state"
+        mkdir -p "$jupyter_overlay"
+        rsync -a --checksum --delete --exclude='.git' "$SOURCE_DIR/" "$jupyter_overlay/"
+        python3 "$SCRIPTS_ROOT/common/dependencies/patch_jupyter_runtime.py" "$jupyter_overlay" macos
+        python3 "$SCRIPTS_ROOT/common/lib/source_timestamps.py" finish "$jupyter_overlay" "$jupyter_time_state"
+        SOURCE_DIR="$jupyter_overlay"
+        BUILD_DIR="$BUILD_ROOT/JupyterPlugin-overlay"
     fi
 
     echo "Source: $SOURCE_DIR"
@@ -342,13 +364,20 @@ PYTHON
         )
     fi
 
-    # Conda's macOS OpenSSL package provides shared libraries, not libcrypto.a.
-    # JupyterPlugin consumes OpenSSL through xeus-zmq, so avoid a stale/global
-    # static-link preference that points the linker at a nonexistent archive.
     if [[ "$repo" == "JupyterPlugin" ]]; then
+        local openssl_root="$LIBRARIES_ROOT/openssl-${OPENSSL_VERSION:-3.6.5}/build_universal"
+        if [[ ! -f "$openssl_root/lib/libcrypto.a" || ! -f "$openssl_root/lib/libssl.a" ]]; then
+            echo "OpenSSL is required by JupyterPlugin. Prepare dependencies first." >&2
+            return 1
+        fi
         cmake_args+=(
-            -DOPENSSL_USE_STATIC_LIBS=OFF
-            "-DOPENSSL_ROOT_DIR=${CONDA_PREFIX:-}/"
+            -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=OFF
+            -DOPENSSL_USE_STATIC_LIBS=ON
+            -DOpenSSL_DIR:PATH=
+            "-DOPENSSL_ROOT_DIR=$openssl_root"
+            "-DOPENSSL_INCLUDE_DIR=$openssl_root/include"
+            "-DOPENSSL_CRYPTO_LIBRARY=$openssl_root/lib/libcrypto.a"
+            "-DOPENSSL_SSL_LIBRARY=$openssl_root/lib/libssl.a"
         )
     fi
 

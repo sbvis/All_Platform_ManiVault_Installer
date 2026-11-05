@@ -243,6 +243,14 @@ Cflags: -I\${includedir}
 Libs: -L\${libdir} -lcups
 EOL
 
+# install_name_tool invalidates the Apple Silicon linker signature. Repair it
+# before tools or the loader map the library, and before vcpkg caches it.
+for library in "$CUPS_DIR/build_universal/lib/"*.dylib; do
+    [ -L "$library" ] && continue
+    codesign --force --sign - "$library"
+    codesign --verify --strict "$library"
+done
+
 # Verify the universal binary
 echo "🔍 Verifying universal binary..."
 file ${CUPS_DIR}/build_universal/lib/libcups.2.dylib

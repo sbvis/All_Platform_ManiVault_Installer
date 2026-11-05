@@ -95,6 +95,18 @@
       "License directory": "installer_materials/projects/cytosplore-viewer-2026/license",
       "Assets directory": "installer_materials/projects/cytosplore-viewer-2026/assets",
       "Installer materials root": "installer_materials/projects/cytosplore-viewer-2026"
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Projects JSON": "installer_materials/projects/cytosploreviewerlazytest/projects.json",
+      "App JSON": "installer_materials/projects/cytosploreviewerlazytest/app.json",
+      "App icon": "installer_materials/projects/cytosploreviewerlazytest/appimage-cytosplore.icns",
+      "DMG background": "installer_materials/projects/cytosploreviewerlazytest/dmg-background-cytosplore.png",
+      "Folder icons directory": "installer_materials/projects/cytosploreviewerlazytest/folderIcons-cytosplore",
+      "Apply folder icons": "true",
+      "License directory": "installer_materials/projects/cytosploreviewerlazytest/license",
+      "Assets directory": "installer_materials/projects/cytosploreviewerlazytest/assets",
+      "Installer materials root": "installer_materials/projects/cytosploreviewerlazytest"
     }
   ]
 }

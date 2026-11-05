@@ -1,10 +1,8 @@
-"""Dependency lifecycle operations with recoverable local uninstalls."""
+"""Dependency lifecycle operations that remove complete managed installations."""
 from __future__ import annotations
 
-import datetime as dt
 import json
 import shutil
-import uuid
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +24,17 @@ def output_paths(root: Path, entry: dict[str, Any]) -> list[Path]:
     return paths
 
 
-def uninstall(root: Path, name: str, kind: str, entries: list[dict], pins: list[dict]) -> Path:
-    """Move installed outputs to local recovery storage; leave registration intact."""
+def _delete(path: Path) -> None:
+    if path.is_symlink():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+
+
+def uninstall(root: Path, name: str, kind: str, entries: list[dict], pins: list[dict]) -> list[Path]:
+    """Delete managed installation prefixes, leaving source registrations intact."""
     if kind == 'recipe':
         entry = next((item for item in entries if item['name'] == name), None)
         if entry is None:
@@ -36,7 +43,8 @@ def uninstall(root: Path, name: str, kind: str, entries: list[dict], pins: list[
                  and any(path.exists() for path in output_paths(root, item))]
         if users:
             raise ValueError('Uninstall these dependent libraries first: ' + ', '.join(users))
-        targets = output_paths(root, entry)
+        from scripts.common.dependencies.vcpkg_backend import output_roots
+        targets = output_paths(root, {'artifacts': [str(path) for path in output_roots(entry)]})
     elif kind == 'pin':
         entry = next((item for item in pins if item['name'] == name), None)
         if entry is None:
@@ -44,7 +52,6 @@ def uninstall(root: Path, name: str, kind: str, entries: list[dict], pins: list[
         targets = output_paths(root, {'artifacts': [entry['source']]})
     else:
         raise ValueError('Choose a registered library or source.')
-    # Reject shared output ownership rather than silently breaking another library.
     protected = []
     for other in entries:
         if kind != 'recipe' or other['name'] != name:
@@ -54,26 +61,41 @@ def uninstall(root: Path, name: str, kind: str, entries: list[dict], pins: list[
             protected.extend(output_paths(root, {'artifacts': [other['source']]}))
     for target in targets:
         if any(target == path or target.is_relative_to(path) or path.is_relative_to(target) for path in protected):
-            raise ValueError('This output is shared by another dependency and cannot be uninstalled separately.')
+            raise ValueError('This installation contains files owned by another dependency and cannot be removed separately.')
     targets = [path for path in targets if path.exists()]
     targets = [path for path in targets if not any(path != parent and path.is_relative_to(parent) for parent in targets)]
-    if not targets:
+    package_removed = False
+    if kind == 'recipe':
+        from scripts.common.dependencies.vcpkg_backend import remove_installed
+        package_removed = remove_installed(root / 'libraries', name)
+    if not targets and not package_removed:
         raise ValueError('This dependency is already uninstalled.')
-    backup = root / '.installer_runtime' / 'uninstalled' / (dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S') + '-' + uuid.uuid4().hex[:8])
-    backup.mkdir(parents=True)
-    moves = []
-    try:
-        for index, target in enumerate(targets):
-            saved = backup / str(index)
-            shutil.move(str(target), str(saved))
-            moves.append({'original': str(target), 'saved': str(saved)})
-        (backup / 'restore.json').write_text(json.dumps({'name': name, 'kind': kind, 'files': moves}, indent=2) + '\n')
-    except Exception:
-        for move in reversed(moves):
-            shutil.move(move['saved'], move['original'])
-        raise
-    print(f'Uninstalled {name}. Registration and source recipes are kept. Recovery files: {backup}', flush=True)
-    return backup
+    alias = root / 'libraries/fmt/install_universal' if name == 'fmt' and kind == 'recipe' else None
+    remove_alias = alias is not None and alias.is_symlink() and alias.resolve() in targets
+    for target in targets:
+        _delete(target)
+    if remove_alias:
+        alias.unlink()
+    # Older versions moved uninstalled files into hidden recovery folders.
+    # Remove only recovery batches explicitly belonging to this dependency.
+    recovery_root = root / '.installer_runtime/uninstalled'
+    for folder in recovery_root.iterdir() if recovery_root.is_dir() else []:
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        try:
+            metadata = json.loads((folder / 'restore.json').read_text())
+        except (OSError, ValueError):
+            continue
+        if metadata.get('name') == name and metadata.get('kind') == kind:
+            shutil.rmtree(folder)
+    receipt = root / 'libraries/.installed-versions.json'
+    if kind == 'recipe' and receipt.is_file():
+        from installer_runtime.common.database import _write_json
+        saved = json.loads(receipt.read_text())
+        saved.pop(name, None)
+        _write_json(receipt, saved)
+    print(f'Uninstalled {name}: installed libraries, headers and package files deleted. Download and build caches are retained.', flush=True)
+    return targets
 
 
 def dependency_order(entries: list[dict], name: str, installed: set[str], operation: str) -> list[str]:

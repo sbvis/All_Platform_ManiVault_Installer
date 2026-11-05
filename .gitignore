@@ -146,3 +146,61 @@ id_ecdsa
 *.pfx
 *.keystore
 /installer_inbox/
+
+# Apple notarization keys and temporary signing/keychain material
+*.p8
+*.keychain
+*.keychain-db
+*.mobileprovision
+*.provisionprofile
+*.private-key.asc
+*.secret-key.asc
+*.signing.json
+
+# vcpkg working trees and caches (manifests and overlay recipes stay tracked)
+vcpkg_installed/
+vcpkg/packages/
+vcpkg/buildtrees/
+vcpkg/downloads/
+.vcpkg/
+
+# Additional native build artifacts and local compiler state
+cmake-build-*/
+CMakeScripts/
+CPackConfig.cmake
+CPackSourceConfig.cmake
+install_manifest.txt
+.ninja_deps
+.ninja_log
+*.obj
+*.o
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exp
+*.pch
+*.ipch
+
+# Python packaging output and frontend tooling caches
+/dist/
+/wheelhouse/
+node_modules/
+.npm/
+.eslintcache
+*.tsbuildinfo
+
+# Local coverage and test tooling output
+coverage.xml
+junit.xml
+/coverage/
+/test-results/
+/playwright-report/
+.hypothesis/
+
+# Linux editor backups and desktop metadata
+.directory
+.Trash-*/
+.fuse_hidden*

@@ -318,8 +318,8 @@
                         <option value="core">Core</option>
                       </select>
                     </div>
-                    <div id="repositoryManagerList" class="manager-list"></div>
-                    <div id="pluginsPager" class="pager"></div>
+                    <div id="pluginsSelectionTools" class="manager-selection-tools" aria-label="Plugin selection"></div><div id="repositoryManagerList" class="manager-list" role="listbox" aria-multiselectable="true"></div>
+
                   </div>
                 </div>
               </section>
@@ -465,6 +465,11 @@
                     </div>
                   </div>
                 </details>
+            <details class="folder-settings application-signing" id="applicationSigning">
+              <summary>Application signing</summary>
+              <p id="signingStatus" class="small">No credentials configured</p>
+              <button class="btn" data-conflict onclick="openSigningSettings()" title="Configure credentials for this operating system">Configure signing</button>
+            </details>
                 <div class="installer-toolbar">
                   <input
                     id="installerSearch"
@@ -485,12 +490,14 @@
                   </select>
                 </div>
                 <div class="small path-summary" id="pathSummary"></div>
+                <div id="installersSelectionTools" class="manager-selection-tools" aria-label="Installer selection"></div>
                 <div
+                  role="listbox" aria-multiselectable="true"
                   id="installers"
                   class="run-list installers-list"
                   aria-live="polite"
                 ></div>
-                <div id="installersPager" class="pager"></div>
+
               </section>
             </section>
             <section id="view-activity" class="workspace-view" hidden>
@@ -607,6 +614,9 @@
       </div>
     </dialog>
     <div id="appTooltip" role="tooltip" hidden></div>
-    <script src="/ui/app.js?v=22" defer></script>
+    <script src="/ui/selection.js?v=1" defer></script>
+    <script src="/ui/app.js?v=24" defer></script>
+    <script src="/ui/signing.js?v=1" defer></script>
+    <script src="/ui/materials.js?v=1" defer></script>
   </body>
 </html>

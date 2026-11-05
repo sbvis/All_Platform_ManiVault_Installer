@@ -231,6 +231,20 @@ def save_database(workbook: Any, destination: Path) -> None:
     import json
     from installer_runtime.common import locking as fcntl
     base = Path(destination).parent
+    # Keep persisted activity portable even when a caller passes tool output.
+    from installer_runtime.common.portable_paths import display_text, display_path
+    root = base.parent
+    for name, fields in (("Logs", ("Message",)), ("Runs", ("Summary", "DMG path"))):
+        if name not in workbook.sheetnames:
+            continue
+        sheet = workbook[name]
+        columns = {str(sheet.cell(1, col).value): col for col in range(1, sheet.max_column + 1)}
+        for row in range(2, sheet.max_row + 1):
+            for field in fields:
+                col = columns.get(field)
+                if col and sheet.cell(row, col).value:
+                    value = str(sheet.cell(row, col).value)
+                    sheet.cell(row, col).value = display_path(value, root) if field == "DMG path" else display_text(value, root)
     tables = _tables(workbook)
     before = getattr(workbook, "_database_snapshot", {})
     with (base / ".database.lock").open("a+") as lock:

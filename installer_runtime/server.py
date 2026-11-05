@@ -340,6 +340,26 @@ def logs_for_run(run_id: str) -> list[dict[str, Any]]:
     return rows
 
 
+def saved_path_matches(value, files):
+    if not value:
+        return False
+    path = Path(str(value)).expanduser()
+    if not path.is_absolute():
+        path = ROOT / path
+    return str(path.resolve()) in {str(Path(item).resolve()) for item in files}
+
+
+def public_folder_settings(values=None):
+    from installer_runtime.common.portable_paths import display_path
+    return {key: display_path(value, ROOT) for key, value in (values or read_settings()).items()}
+
+
+def public_deletion_plan(plan):
+    from installer_runtime.common.portable_paths import display_path
+    return {**plan, "files": [display_path(path, ROOT) for path in plan["files"]],
+            "protected": [display_path(path, ROOT) for path in plan["protected"]]}
+
+
 def read_settings() -> dict[str, str]:
     defaults = {
         "Out path": str(ROOT / "application"),
@@ -364,9 +384,18 @@ def read_settings() -> dict[str, str]:
         for key, value in defaults.items():
             if not values.get(key):
                 values[key] = value
-                stored = str(Path(value).relative_to(ROOT)) if Path(value).is_relative_to(ROOT) else value
+                from installer_runtime.common.portable_paths import portable_path
+                stored = portable_path(value, ROOT)
                 sheet.append([key, stored, "Installer folder path"])
                 changed = True
+        from installer_runtime.common.portable_paths import portable_path
+        for row in range(2, sheet.max_row + 1):
+            if str(sheet.cell(row, 1).value) in defaults:
+                original = str(sheet.cell(row, 2).value or "")
+                portable = portable_path(original, ROOT)
+                if original != portable:
+                    sheet.cell(row, 2).value = portable
+                    changed = True
         if changed:
             save_database(workbook, DB)
         workbook.close()
@@ -397,13 +426,15 @@ def save_settings(values: dict[str, Any]) -> dict[str, str]:
         for key, value in saved.items():
             row = positions.get(key)
             if row is None:
-                stored = str(Path(value).relative_to(ROOT)) if Path(value).is_relative_to(ROOT) else value
+                from installer_runtime.common.portable_paths import portable_path
+                stored = portable_path(value, ROOT)
                 sheet.append([key, stored, "Installer folder path"])
             else:
-                sheet.cell(row, 2).value = str(Path(value).relative_to(ROOT)) if Path(value).is_relative_to(ROOT) else value
+                from installer_runtime.common.portable_paths import portable_path
+                sheet.cell(row, 2).value = portable_path(value, ROOT)
         save_database(workbook, DB)
         workbook.close()
-    return saved
+    return public_folder_settings(saved)
 
 
 def collect_installers() -> list[dict[str, Any]]:
@@ -419,6 +450,14 @@ def collect_installers() -> list[dict[str, Any]]:
         version_match = re.search(r"_v(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)_", resolved.name)
         project = resolved.name.split("_v", 1)[0] if "_v" in resolved.name else resolved.stem
         identifier = hashlib.sha256(str(resolved).encode()).hexdigest()
+        signing = {}
+        try:
+            signing = json.loads(resolved.with_name(resolved.name + '.signing.json').read_text())
+            if not isinstance(signing, dict): raise ValueError("Invalid signing metadata")
+            if signing.get('size') != stat.st_size or signing.get('mtime_ns') != stat.st_mtime_ns:
+                signing = {}
+        except (OSError, ValueError):
+            pass
         found[identifier] = {
             "id": identifier,
             "sourcePath": str(resolved),
@@ -427,6 +466,9 @@ def collect_installers() -> list[dict[str, Any]]:
             "version": version_match.group(1) if version_match else "",
             "size": f"{stat.st_size / (1024 * 1024):.1f} MB",
             "modified": dt.datetime.fromtimestamp(stat.st_mtime, dt.timezone.utc).isoformat(timespec="seconds"),
+            "signed": bool(signing.get("signed")), "notarized": bool(signing.get("notarized")),
+            "signatureAvailable": bool(signing.get("signed")) and resolved.with_name(resolved.name + ".asc").is_file(),
+            "publicKeyAvailable": bool(signing.get("signed")) and resolved.with_name(resolved.name + ".public-key.asc").is_file(),
         }
     return sorted(found.values(), key=lambda item: item["modified"], reverse=True)
 
@@ -451,16 +493,18 @@ def dependency_catalog() -> dict[str, Any]:
             for path in artifact_paths
         )
         entry = next(entry for entry in entries if entry["name"] == name)
+        present = any(path.exists() for path in artifact_paths)
         if host() != "macos":
-            from scripts.common.native_backend import installed_entry
+            from scripts.common.native_backend import installed_entry, present_entry
             installed = installed_entry(entry, entries, ROOT)
+            present = present_entry(entry, ROOT)
         saved = installed_versions.get(name)
         if host() == "macos" and saved and saved.get("identity") != identity(entry, entries):
             installed = False
         items.append({
             "kind": "recipe", "name": name,
             "version": str(row.get("Version / commit") or "Unpinned"),
-            "installed": installed, "enabled": bool(row.get("Enabled", True)),
+            "installed": installed, "present": present, "enabled": bool(row.get("Enabled", True)),
             "linkage": str(row.get("Linkage") or "unknown"),
             "detail": str(row.get("Build Script") or "Generic build recipe"),
             "sourceUrl": str(row.get("Source URL") or DEPENDENCY_SOURCE_URLS.get(name, "")),
@@ -505,7 +549,7 @@ def dependency_catalog() -> dict[str, Any]:
             verified = all((source / value).is_file() and (source / value).stat().st_size > 0 for value in entry["artifacts"])
         integration = "CPM" if str(entry.get("cmake_variable", "")).startswith("CPM_") else "FetchContent"
         items.append({"kind": "pin", "name": name, "version": expected or "Unpinned",
-                      "installed": verified, "enabled": True, "linkage": integration,
+                      "installed": verified, "present": source.exists(), "enabled": True, "linkage": integration,
                       "detail": f"libraries/{source_name}", "source": source_name,
                       "cmake_variable": str(entry.get("cmake_variable") or ""),
                       "sourceUrl": str(entry.get("sourceUrl") or "")})
@@ -919,7 +963,8 @@ def logs_with_live_fallback(runs: list[dict[str, Any]], logs: list[dict[str, Any
             level = "ERROR" if match and match.group(1).lower() in {"error", "failed", "failure", "fatal"} else "WARNING" if match else "INFO"
             result.append({"Run ID": run_id, "Profile ID": run.get("Profile ID", ""),
                            "Level": level, "Stage": "live output", "Message": message_text})
-    return result
+    from installer_runtime.common.portable_paths import display_text
+    return [{**row, "Message": display_text(row.get("Message", ""), ROOT)} for row in result]
 
 
 def run_engine(payload: dict[str, Any]) -> None:
@@ -1046,9 +1091,9 @@ def dependency_operation_plan(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Choose install or uninstall.")
     if kind == "recipe":
         entries = [item for item in items if item["kind"] == "recipe"]
-        names = dependency_order(entries, name, {item["name"] for item in entries if item["installed"]}, operation)
+        names = dependency_order(entries, name, {item["name"] for item in entries if item["installed"] or operation == "uninstall" and item.get("present")}, operation)
     else:
-        names = [name] if bool(item["installed"]) == (operation == "uninstall") else []
+        names = [name] if (bool(item["installed"] or item.get("present")) if operation == "uninstall" else not item["installed"]) else []
     affected = [item for item in items if item["kind"] == kind and item["name"] in names]
     projects = sorted({project["name"] for item in affected for project in item.get("projects", [])})
     notes = ["The Qt toolchain will also be checked and prepared if missing."] if operation == "install" and "qads" in names else []
@@ -1058,7 +1103,7 @@ def dependency_operation_plan(payload: dict[str, Any]) -> dict[str, Any]:
 def start_run(payload: dict[str, Any]) -> None:
     action = str(payload.get("action", ""))
     profile = str(payload.get("profile", ""))
-    if action not in {"check", "clone", "update", "dependencies", "package", "build", "full", "all", "install-dependency", "uninstall-dependency"}:
+    if action not in {"check", "clone", "update", "dependencies", "package", "build", "full", "all", "install-dependency", "uninstall-dependency", "sign"}:
         raise ValueError("Choose a valid installer action.")
     if action == "all":
         profile = "all"
@@ -1158,6 +1203,14 @@ def add_entry(payload: dict[str, Any]) -> None:
         append_sheet_row("Repositories", ["Profile ID", "Order", "Group", "Repository", "Ref", "Clone URL", "Enabled"], values)
     elif kind == "dependency":
         name = values.get("Name", "").strip()
+        source_url = str(values.get("Source URL", "")).strip().rstrip("/")
+        if not name and source_url:
+            name = source_url.rsplit("/", 1)[-1].removesuffix(".git")
+            name = re.sub(r"[^A-Za-z0-9._+-]", "-", name).strip(".-")
+            values["Name"] = name
+        values.setdefault("Linkage", "static")
+        values.setdefault("Build Script", "GENERIC")
+        values.setdefault("Enabled", "true")
         version = values.get("Version / commit", "").strip()
         if any(row.get("Name") == name for row in read_rows("Dependencies")):
             raise ValueError("This library already exists. Use Edit recipe to change it.")
@@ -1333,6 +1386,8 @@ def update_project_settings(values: dict[str, Any]) -> None:
                               [row for row in read_rows("Repositories") if row.get("Profile ID") == profile])
 
 def deletion_plan(payload: dict[str, Any]) -> dict[str, Any]:
+    if "items" in payload:
+        return bulk_deletion_plan(payload)
     from installer_runtime.common.dependency_actions import output_paths
     from installer_runtime.common.dependency_config import entries_from_rows
     from installer_runtime.common.files import compact_paths
@@ -1354,7 +1409,7 @@ def deletion_plan(payload: dict[str, Any]) -> dict[str, Any]:
     if kind == "installer":
         item = next((item for item in collect_installers() if item["id"] == str(values.get("id"))), None)
         if item is None: raise ValueError("Installer is no longer available.")
-        candidates = [Path(item["sourcePath"])]
+        candidates = [Path(item["sourcePath"])] + [Path(item["sourcePath"] + suffix) for suffix in [".asc", ".public-key.asc", ".signing.json"] if Path(item["sourcePath"] + suffix).is_file() and not Path(item["sourcePath"] + suffix).is_symlink()]
     elif kind == "project":
         profile = str(values.get("Profile ID", ""))
         project = next((row for row in projects if str(row.get("Profile ID")) == profile), None)
@@ -1374,6 +1429,7 @@ def deletion_plan(payload: dict[str, Any]) -> dict[str, Any]:
         affected = [str(project["Display name"])]
     elif kind in {"dependency", "dependency-pin"}:
         name = str(values.get("Name"))
+        require_uninstalled_dependency(name, kind)
         entries = entries_from_rows(read_rows("Dependencies"))
         pins = json.loads((DB.parent / "source_pins.json").read_text())["dependencies"]
         item = next((entry for entry in (entries if kind == "dependency" else pins) if entry["name"] == name), None)
@@ -1399,7 +1455,77 @@ def deletion_plan(payload: dict[str, Any]) -> dict[str, Any]:
     return {"files": files, "protected": skipped, "affectedProjects": affected}
 
 
+def bulk_deletion_plan(payload: dict[str, Any]) -> dict[str, Any]:
+    items = payload.get("items")
+    if not isinstance(items, list) or not items or len(items) > 1000:
+        raise ValueError("Select between 1 and 1000 items.")
+    if any(not isinstance(item, dict) or not isinstance(item.get("values"), dict) for item in items):
+        raise ValueError("Choose valid list items.")
+    kinds = {item.get("kind") for item in items}
+    if len(kinds) != 1 or not kinds.issubset({"repository", "installer"}) or len(kinds) == 0:
+        raise ValueError("Select plug-ins or installers from one list.")
+    identifiers = [json.dumps(item, sort_keys=True) for item in items]
+    if len(set(identifiers)) != len(items):
+        raise ValueError("An item was selected more than once.")
+    repositories = read_rows("Repositories") if "repository" in kinds else []
+    plans = []
+    for item in items:
+        if item["kind"] == "repository":
+            values = item.get("values", {})
+            row = next((row for row in repositories if all(str(row.get(key, "")) == str(values.get(key, "")) for key in ["Profile ID", "Order", "Repository"])), None)
+            if row is None:
+                raise ValueError("A selected plug-in is no longer registered. Refresh and select again.")
+            if str(row.get("Group", "")).lower() == "core":
+                raise ValueError("The required core repository cannot be removed.")
+        plans.append(deletion_plan(item))
+    return {"files": list(dict.fromkeys(path for plan in plans for path in plan["files"])),
+            "protected": list(dict.fromkeys(path for plan in plans for path in plan["protected"])),
+            "affectedProjects": sorted({project for plan in plans for project in plan["affectedProjects"]}),
+            "count": len(items)}
+
+
+def bulk_delete(payload: dict[str, Any]) -> dict[str, Any]:
+    from installer_runtime.common.files import stage, restore, purge
+    if payload.get("confirmed") is not True:
+        raise ValueError("Confirm deleting the selected items first.")
+    with DB_LOCK:
+        plan = bulk_deletion_plan(payload)
+        items = payload["items"]
+        repository = items[0]["kind"] == "repository"
+        workbook = open_database(include_history=not repository, tables=["Repositories" if repository else "Runs"])
+        moves = []
+        try:
+            if repository:
+                keys = {tuple(str(item["values"].get(key, "")) for key in ["Profile ID", "Order", "Repository"]) for item in items}
+                sheet = workbook["Repositories"]
+                columns = {str(sheet.cell(1, i).value): i for i in range(1, sheet.max_column + 1)}
+                for row in range(sheet.max_row, 1, -1):
+                    if tuple(str(sheet.cell(row, columns[key]).value) for key in ["Profile ID", "Order", "Repository"]) in keys:
+                        sheet.delete_rows(row)
+            else:
+                sheet = workbook["Runs"]
+                columns = {str(sheet.cell(1, i).value): i for i in range(1, sheet.max_column + 1)}
+                for row in range(2, sheet.max_row + 1):
+                    if saved_path_matches(sheet.cell(row, columns["DMG path"]).value, plan["files"]):
+                        sheet.cell(row, columns["DMG path"]).value = ""
+            moves = stage(ROOT, [Path(value) for value in plan["files"]])
+            save_database(workbook, DB)
+        except Exception:
+            restore(moves)
+            raise
+        finally:
+            workbook.close()
+        purge(moves)
+    if repository:
+        for profile in {item["values"]["Profile ID"] for item in items}:
+            project = next(row for row in read_rows("Projects") if row["Profile ID"] == profile)
+            write_managed_profile(PROJECT_PROFILES / f"{profile}.env", project, [row for row in read_rows("Repositories") if row["Profile ID"] == profile])
+    return plan
+
+
 def delete_files_and_entry(payload: dict[str, Any]) -> dict[str, Any]:
+    if "items" in payload:
+        return bulk_delete(payload)
     from installer_runtime.common.files import stage, restore, purge
     if payload.get("confirmed") is not True:
         raise ValueError("Confirm permanent deletion first.")
@@ -1413,7 +1539,7 @@ def delete_files_and_entry(payload: dict[str, Any]) -> dict[str, Any]:
                     sheet = workbook["Runs"]
                     headers = {str(sheet.cell(1,col).value):col for col in range(1,sheet.max_column+1)}
                     for row in range(2,sheet.max_row+1):
-                        if str(sheet.cell(row,headers["DMG path"]).value) in plan["files"]:
+                        if saved_path_matches(sheet.cell(row,headers["DMG path"]).value, plan["files"]):
                             sheet.cell(row,headers["DMG path"]).value = ""
                     save_database(workbook, DB)
                 finally: workbook.close()
@@ -1425,9 +1551,28 @@ def delete_files_and_entry(payload: dict[str, Any]) -> dict[str, Any]:
     return plan
 
 
+def require_uninstalled_dependency(name: str, kind: str) -> None:
+    from installer_runtime.common.dependency_actions import output_paths
+    entries = entries_from_rows(read_rows("Dependencies"))
+    pins = json.loads((DB.parent / "source_pins.json").read_text())["dependencies"]
+    entry = next((row for row in (entries if kind == "dependency" else pins) if row["name"] == name), None)
+    if entry is None:
+        raise ValueError("Dependency is no longer registered.")
+    paths = output_paths(ROOT, entry if kind == "dependency" else {"artifacts": [entry["source"]]})
+    installed = any(path.exists() for path in paths)
+    if host() != "macos" and kind == "dependency":
+        from installer_runtime.common.platform import target_architecture
+        receipt = ROOT / "libraries/native" / (host() + "-" + target_architecture(host())) / "prepared.json"
+        installed = installed or receipt.is_file() and name in json.loads(receipt.read_text())
+    if installed:
+        raise ValueError("Uninstall " + name + " before removing its registration.")
+
+
 def remove_entry(payload: dict[str, Any]) -> None:
     kind = str(payload.get("kind", ""))
     values = payload.get("values", {})
+    if kind in {"dependency", "dependency-pin"}:
+        require_uninstalled_dependency(str(values.get("Name", "")), kind)
     with DB_LOCK:
         workbook = open_database(include_history=kind in {"run", "runs", "logs"})
         try:
@@ -1629,6 +1774,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_json(self, data: dict[str, Any], code: int = 200) -> None:
         try:
+            if code >= 400:
+                from installer_runtime.common.portable_paths import display_text
+                data = {key: display_text(value, ROOT) if isinstance(value, str) else value for key, value in data.items()}
             body = json.dumps(data, default=str).encode("utf-8")
 
             self.send_response(code)
@@ -1670,8 +1818,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": True, "pid": os.getpid(), "port": self.server.server_address[1], "instanceControl": 1, "platform": host(), "terminalCommand": stop_command(os.getpid()), "busy": busy})
         elif urlparse(self.path).path == "/api/instances":
             self.send_json({"instances": discover_instances(ROOT, os.getpid())})
-        elif urlparse(self.path).path == "/ui/app.js":
-            body = (ROOT / "ui/app.js").read_bytes()
+        elif urlparse(self.path).path in {"/ui/app.js", "/ui/signing.js", "/ui/materials.js", "/ui/selection.js"}:
+            body = (ROOT / urlparse(self.path).path.lstrip("/")).read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "application/javascript; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -1724,7 +1872,13 @@ class Handler(BaseHTTPRequestHandler):
                     log_fields["logs"] = logs_with_live_fallback(relevant, logs_for_run(log_run_id))
             catalog = dependency_catalog()
             projects = evaluate_readiness(read_rows("Projects"), read_rows("ProjectDependencies"), catalog["items"])
-            self.send_json({"projects":projects,"repositories":read_rows("Repositories"),"runs":runs,**log_fields,"settings":read_settings(),"live":live})
+            from installer_runtime.common.signing.credentials import CredentialStore
+            signing = {"configured": CredentialStore(ROOT).configured, "platform": host()}
+            from installer_runtime.common.portable_paths import display_text, display_path
+            runs = [{**row, "Summary": display_text(row.get("Summary", ""), ROOT), "DMG path": display_path(row["DMG path"], ROOT) if row.get("DMG path") else ""} for row in runs]
+            if live:
+                live = {**live, "output": [display_text(line, ROOT) for line in live.get("output", [])]}
+            self.send_json({"projects":projects,"repositories":read_rows("Repositories"),"runs":runs,**log_fields,"settings":public_folder_settings(),"live":live,"signing":signing})
         elif urlparse(self.path).path == "/run-output":
             run_id = parse_qs(urlparse(self.path).query).get("id", [""])[0]
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}", run_id):
@@ -1734,6 +1888,8 @@ class Handler(BaseHTTPRequestHandler):
                 body = output.read_bytes()
             else:
                 body = "\n".join(str(row.get("Message") or "") for row in read_rows("Logs") if str(row.get("Run ID")) == run_id).encode()
+            from installer_runtime.common.portable_paths import display_text
+            body = display_text(body.decode("utf-8", errors="replace"), ROOT).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Disposition", f'attachment; filename="run-{run_id}.log"')
@@ -1753,7 +1909,35 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": str(exc)}, 400)
         elif urlparse(self.path).path == "/api/installers":
             items = collect_installers()
-            self.send_json({"installers": [{key: value for key, value in item.items() if key != "sourcePath"} for item in items], "settings": read_settings()})
+            self.send_json({"installers": [{key: value for key, value in item.items() if key != "sourcePath"} for item in items], "settings": public_folder_settings()})
+        elif urlparse(self.path).path in {"/api/materials", "/api/material-file"}:
+            from installer_runtime.common.materials import ProjectMaterials
+            query = parse_qs(urlparse(self.path).query)
+            with DB_LOCK, ProjectMaterials(ROOT, DB, query.get("profile", [""])[0], host()) as materials:
+                relative = query.get("path", [""])[0]
+                if urlparse(self.path).path == "/api/materials":
+                    self.send_json(materials.info())
+                elif query.get("raw") == ["1"]:
+                    path = materials.path(relative)
+                    if not path.is_file() or path.stat().st_size > 32 * 1024 * 1024:
+                        raise ValueError("Choose a material file smaller than 32 MB.")
+                    import mimetypes
+                    from installer_runtime.common.materials import preview_bytes
+                    body, content_type = preview_bytes(path)
+                    self.send_response(200)
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_json(materials.read(relative))
+        elif urlparse(self.path).path == "/api/signing":
+            from installer_runtime.common.signing.credentials import CredentialStore
+            from installer_runtime.common.signing.settings import public_settings
+            self.send_json(public_settings(CredentialStore(ROOT)))
         elif urlparse(self.path).path == "/api/dependencies":
             self.send_json(dependency_catalog())
         elif urlparse(self.path).path == "/download":
@@ -1763,6 +1947,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404, "Installer not found")
                 return
             path = Path(record["sourcePath"])
+            part = parse_qs(urlparse(self.path).query).get("part", [""])[0]
+            if part:
+                suffix = {"signature": ".asc", "public-key": ".public-key.asc"}.get(part)
+                if suffix is None:
+                    raise ValueError("Choose an installer, signature, or public key.")
+                path = path.with_name(path.name + suffix)
+                if not path.resolve().is_relative_to(Path(read_settings()["Out path"]).resolve()):
+                    raise ValueError("The signature file must remain in the installer output folder.")
             if not path.is_file():
                 self.send_error(404, "Installer not found")
                 return
@@ -1781,15 +1973,49 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            payload = json.loads(self.rfile.read(length) or b"{}")
             route = urlparse(self.path).path
+            if route.startswith("/api/signing"):
+                if length < 0 or length > 12 * 1024 * 1024:
+                    raise ValueError("Signing settings exceed the allowed upload size.")
+                if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                    raise ValueError("Signing settings require a JSON request.")
+                origin = self.headers.get("Origin")
+                if origin and origin != f"http://127.0.0.1:{self.server.server_address[1]}":
+                    raise ValueError("Signing settings must be changed from this local app.")
+                if instance_busy():
+                    raise ValueError("Finish or stop the active build before changing signing credentials.")
+            if route == "/api/materials" and (length < 0 or length > 48 * 1024 * 1024):
+                raise ValueError("Material upload exceeds the allowed size.")
+            payload = json.loads(self.rfile.read(length) or b"{}")
             if route in {"/api/instance/shutdown", "/api/instances/stop"}:
                 if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                     raise ValueError("Instance controls require a JSON request.")
                 origin = self.headers.get("Origin")
                 if origin and origin != f"http://127.0.0.1:{self.server.server_address[1]}":
                     raise ValueError("Instance controls must be used from this local app.")
-            if route == "/api/instance/shutdown":
+            if route == "/api/materials":
+                if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                    raise ValueError("Material edits require a JSON request.")
+                origin = self.headers.get("Origin")
+                if origin and origin != f"http://127.0.0.1:{self.server.server_address[1]}":
+                    raise ValueError("Materials must be edited from this local app.")
+                if instance_busy():
+                    raise ValueError("Finish or stop the active build before changing project materials.")
+                from installer_runtime.common.materials import ProjectMaterials
+                with DB_LOCK, ProjectMaterials(ROOT, DB, str(payload.get("profile", "")), host()) as materials:
+                    self.send_json(materials.mutate(payload))
+            elif route == "/api/signing":
+                from installer_runtime.common.signing.credentials import CredentialStore
+                from installer_runtime.common.signing.settings import save_settings
+                result = save_settings(CredentialStore(ROOT), payload)
+                self.send_json(result)
+            elif route == "/api/signing/delete":
+                if payload.get("confirmed") is not True:
+                    raise ValueError("Confirm deleting saved signing credentials first.")
+                from installer_runtime.common.signing.credentials import CredentialStore
+                CredentialStore(ROOT).delete()
+                self.send_json({"ok": True, "configured": False, "platform": host()})
+            elif route == "/api/instance/shutdown":
                 if payload.get("confirmed") is not True:
                     raise ValueError("Confirm stopping this app instance first.")
                 with shutdown_lock():
@@ -1832,7 +2058,8 @@ class Handler(BaseHTTPRequestHandler):
                 prompts = {"Out path": "Choose where installers are created and listed", "In path": "Choose where installers are copied"}
                 if name not in prompts:
                     raise ValueError("Choose the Out path or In path field first.")
-                self.send_json({"path": choose_folder(prompts[name])})
+                from installer_runtime.common.portable_paths import display_path
+                self.send_json({"path": display_path(choose_folder(prompts[name]), ROOT)})
             elif route == "/api/open-folder":
                 name = str(payload.get("name", ""))
                 if name not in {"Out path", "In path"}:
@@ -1846,7 +2073,8 @@ class Handler(BaseHTTPRequestHandler):
                 folder = folder.resolve()
                 folder.mkdir(parents=True, exist_ok=True)
                 open_folder(folder)
-                self.send_json({"path": str(folder)})
+                from installer_runtime.common.portable_paths import display_path
+                self.send_json({"path": display_path(folder, ROOT)})
             elif route == "/api/stop":
                 with APP_STATE["lock"]:
                     process = APP_STATE["process"]
@@ -1888,7 +2116,7 @@ class Handler(BaseHTTPRequestHandler):
                 update_repository_ref(payload.get("values", {}))
                 self.send_json({"ok":True})
             elif route == "/api/deletion-plan":
-                self.send_json(deletion_plan(payload))
+                self.send_json(public_deletion_plan(deletion_plan(payload)))
             elif route == "/api/remove":
                 with APP_STATE["lock"]:
                     process = APP_STATE["process"]
@@ -1924,7 +2152,7 @@ class Handler(BaseHTTPRequestHandler):
                     process = APP_STATE["process"]
                 if (process is not None and process.poll() is None) or (process is None and external_live_run() is not None): raise ValueError("Wait for the active build to finish before copying installers.")
                 destinations = [copy_installer(str(payload.get("id", "")))]
-                self.send_json({"copied":len(destinations),"destination":read_settings()["In path"]})
+                self.send_json({"copied":len(destinations),"destination":public_folder_settings()["In path"]})
             elif route == "/api/open-database":
                 open_folder(DB.parent)
                 self.send_json({"ok":True})

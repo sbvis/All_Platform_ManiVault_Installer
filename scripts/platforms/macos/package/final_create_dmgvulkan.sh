@@ -10,6 +10,8 @@ set -eo pipefail
 # Provide safer globbing and IFS usage
 IFS=$'\n\t'
 
+MANIVAULT_PYTHON="${MANIVAULT_PYTHON:-$(command -v python3)}"
+
 # Normalize PATH so Homebrew /usr/local tools are available when run from GUI shells
 export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
 
@@ -131,13 +133,13 @@ FINDER_UI_RETRY_DELAY="${FINDER_UI_RETRY_DELAY:-3}" # Seconds between retries
 # DMG background image configuration (ported from create_dmg.sh)
 # Override via environment: export DMG_BACKGROUND_IMAGE=/path/to/custom.png
 # Disable via: export ENABLE_DMG_BACKGROUND=false
-DMG_BACKGROUND_IMAGE="${DMG_BACKGROUND_IMAGE:-$INSTALLER_MATERIALS/dmg-background.png}"
+DMG_BACKGROUND_IMAGE="${DMG_BACKGROUND_IMAGE-$INSTALLER_MATERIALS/dmg-background.png}"
 ENABLE_DMG_BACKGROUND="${ENABLE_DMG_BACKGROUND:-true}"
 DMG_BACKGROUND_STATUS="uninitialized"
-APP_ICON_FILE="${APP_ICON_FILE:-$INSTALLER_MATERIALS/appimage-cytosplore.icns}"
+APP_ICON_FILE="${APP_ICON_FILE-$INSTALLER_MATERIALS/appimage-cytosplore.icns}"
 MAIN_FOLDER_ICON_FILE="${MAIN_FOLDER_ICON_FILE:-$INSTALLER_MATERIALS/main-folder-icon.png}"
-LICENSE_DIR="${LICENSE_DIR:-$INSTALLER_MATERIALS/license}"
-ASSETS_DIR="${ASSETS_DIR:-$INSTALLER_MATERIALS/assets}"
+LICENSE_DIR="${LICENSE_DIR-$INSTALLER_MATERIALS/license}"
+ASSETS_DIR="${ASSETS_DIR-$INSTALLER_MATERIALS/assets}"
 EXCLUDED_PLUGINS="${EXCLUDED_PLUGINS:-}"
 
 # DMG window & icon layout configuration (ported positioning logic)
@@ -179,7 +181,6 @@ ALLOWED_FRAMEWORK_LIBS=( \
     libflann_cpp.1.9.2.dylib \
     libflann_cpp.1.9.dylib \
     libflann_cpp.dylib \
-    libiconv.2.dylib \
     liblz4.1.dylib \
     libomp.dylib \
     libqtadvanceddocking.5.dylib \
@@ -495,25 +496,27 @@ ensure_qt_frameworks_for_plugins_pre_mac() { # app_path
 # Dynamically verify that every referenced Qt*.framework dependency found in the app & plugin binaries
 # exists inside the app Frameworks directory (replaces static hard-coded framework list verification).
 verify_qt_frameworks_present() { # app_path
-    local app_path="$1"; local app_frameworks="$app_path/Contents/Frameworks"; [ -d "$app_path" ] || return 0
-    local tmp_refs; tmp_refs=$(mktemp)
-    # Collect all dependency lines from app + its frameworks + (sibling) Plugins
-    local plugin_dir="$(dirname "$app_path")/Plugins"
-    find "$app_path" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -111 \) -print0 2>/dev/null | \
+    local app_path="$1"
+    local app_frameworks="$app_path/Contents/Frameworks"
+    [ -d "$app_path" ] || return 1
+    local tmp_refs missing_frameworks
+    tmp_refs=$(mktemp)
+    # Include external plugin dependencies as well as the app and sibling plugins.
+    find "$(dirname "$app_path")" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -111 \) -print0 2>/dev/null | \
         xargs -0 otool -L 2>/dev/null | awk 'NR>1 {print $1}' >> "$tmp_refs" || true
-    if [ -d "$plugin_dir" ]; then
-        find "$plugin_dir" -type f -name '*.dylib' -print0 2>/dev/null | \
-            xargs -0 otool -L 2>/dev/null | awk 'NR>1 {print $1}' >> "$tmp_refs" || true
-    fi
-    # Extract unique Qt framework basenames
-    sort -u "$tmp_refs" | grep -E '@rpath/Qt[^/]+\.framework' | \
-        sed -E 's|^@rpath/(Qt[^/]+)\.framework.*|\1|' | sort -u | while read -r fw; do
+    missing_frameworks=$(sort -u "$tmp_refs" | { grep -E '@rpath/Qt[^/]+\.framework' || true; } | \
+        sed -E 's|^@rpath/(Qt[^/]+)\.framework.*|\1|' | sort -u | while IFS= read -r fw; do
             [ -z "$fw" ] && continue
-            if [ ! -d "$app_frameworks/${fw}.framework" ]; then
-                echo "⚠️ Missing Qt framework referenced by binaries: ${fw}.framework"
-            fi
-        done
-    rm -f "$tmp_refs" 2>/dev/null || true
+            [ -f "$app_frameworks/${fw}.framework/Versions/A/$fw" ] || printf '%s\n' "$fw"
+        done)
+    rm -f "$tmp_refs"
+    if [ -n "$missing_frameworks" ]; then
+        echo "ERROR: Required Qt frameworks are missing from the installer:"
+        printf '%s\n' "$missing_frameworks"
+        echo "Prepare dependencies before retrying packaging."
+        return 1
+    fi
+    echo "All referenced Qt frameworks are present in the installer."
 }
 
 # Ensure a populated external Plugins directory (ported logic from legacy script)
@@ -999,26 +1002,14 @@ inject_additional_libraries() { # target_frameworks_dir
             [ -f "$target/$alias" ] && install_name_tool -id "@rpath/$alias" "$target/$alias" 2>/dev/null || true
         done
     fi
-    # Attempt to bundle libiconv.2.dylib if not already present (parity with legacy behavior)
-    if [ ! -f "$target/libiconv.2.dylib" ]; then
-        for cand in \
-            "/opt/miniconda3/lib/libiconv.2.dylib" \
-            "/usr/local/lib/libiconv.2.dylib" \
-            "/opt/homebrew/lib/libiconv.2.dylib"; do
-            if [ -f "$cand" ]; then
-                echo "   - Copying libiconv.2.dylib from $cand"
-                cp -f "$cand" "$target/libiconv.2.dylib" 2>/dev/null || true
-                install_name_tool -id "@rpath/libiconv.2.dylib" "$target/libiconv.2.dylib" 2>/dev/null || true
-                break
-            fi
-        done
-    fi
+    # libiconv is provided by macOS. Do not bundle unrelated libraries from
+    # Conda or Homebrew; the managed CUPS binary links /usr/lib/libiconv.2.dylib.
 
     # Shared dependencies added through the project database declare their
     # runtime files in the manifest. Stage them here; framework policy below
     # keeps non-approved third-party libraries in the sibling Plugins folder.
     local dependency_manifest="${DEPENDENCY_MANIFEST_FILE:-$SCRIPTS_ROOT/../installer_database/dependencies.json}"
-    python3 "$SCRIPTS_ROOT/platforms/macos/package/stage_dependency_libraries.py" "$target" --manifest "$dependency_manifest"
+    "$MANIVAULT_PYTHON" "$SCRIPTS_ROOT/platforms/macos/package/stage_dependency_libraries.py" "$target" --manifest "$dependency_manifest"
     for path in "$target"/*.dylib; do
         [ -f "$path" ] || continue
         local name="$(basename "$path")"
@@ -1298,14 +1289,14 @@ create_dmg() {
         return 1
     }
 
-    if ! python3 -c "import dmgbuild" >/dev/null 2>&1; then
-        echo "❌ dmgbuild is not installed for python3." >&2
-        echo "   Run: python3 -m pip install --user dmgbuild" >&2
+    if ! "$MANIVAULT_PYTHON" -c "import dmgbuild" >/dev/null 2>&1; then
+        echo "❌ dmgbuild is missing from the selected project runtime." >&2
+        echo "   Reopen Start.command to prepare the project runtime, then retry." >&2
         return 1
     fi
 
     local profile_suffix="${PROFILE_NAME:-project}"
-    FINAL_DMG_PATH="$OUTPUT_DIR/${VOLUME_NAME}_${profile_suffix}_v${APP_VERSION}_$(date +'%Y%m%d_%H%M%S').dmg"
+    FINAL_DMG_PATH="${SIGNING_OUTPUT_FILE:-$OUTPUT_DIR/${VOLUME_NAME}_${profile_suffix}_v${APP_VERSION}_$(date +'%Y%m%d_%H%M%S').dmg}"
 
     local temp_root settings bg_value="None" bg_ext
     temp_root=$(mktemp -d "${TMPDIR:-/tmp}/mvdmg.XXXXXX") || {
@@ -1381,7 +1372,7 @@ EOF
     # 4. Build the DMG (no Finder, no mounting by hand)
     # ---------------------------------------------------------
     echo "💿 Building DMG with dmgbuild..."
-    if ! python3 -m dmgbuild -s "$settings" "$VOLUME_NAME" "$FINAL_DMG_PATH"; then
+    if ! "$MANIVAULT_PYTHON" -m dmgbuild -s "$settings" "$VOLUME_NAME" "$FINAL_DMG_PATH"; then
         echo "❌ dmgbuild failed."
         rm -f "$FINAL_DMG_PATH"
         rm -rf "$temp_root"
@@ -1405,7 +1396,7 @@ EOF
     # 6. Post-build validation (unchanged from original)
     # ---------------------------------------------------------
     local staged_app_path="$INSTALL_DMG_TEMP_DIR/$VOLUME_NAME/$VOLUME_NAME/$VOLUME_NAME.app"
-    if [ -d "$staged_app_path" ]; then
+    if [ "${MANIVAULT_SIGNING_FINALIZE:-0}" != 1 ] && [ -d "$staged_app_path" ]; then
         echo "🔍 Post-package validation (framework libs + RPATH hygiene)"
         if validate_framework_libs "$staged_app_path"; then
             local main_exe
@@ -1433,12 +1424,6 @@ EOF
     echo "📦 File: $FINAL_DMG_PATH"
     echo "🖼️ Background: $DMG_BACKGROUND_STATUS"
     echo "=========================================="
-}
-
-# Notarization stub (expand if credentials available)
-notarize_dmg() {
-    local dmg="$1"
-    echo "ℹ️ Notarization stub invoked for $dmg (no operation)." # Placeholder; integrate notarytool if needed
 }
 
 # Patch RPATHs and dependency references for plugin dylibs so they can locate
@@ -1849,16 +1834,10 @@ main() {
 
     # --- Phase 4: Code Signing ---
     sign_app_bundle
+    "$MANIVAULT_PYTHON" "$SCRIPTS_ROOT/platforms/macos/package/verify_architectures.py" "$INSTALL_DMG_TEMP_DIR/$VOLUME_NAME/$VOLUME_NAME" --architectures "${ARCHS:-x86_64;arm64}"
 
     # --- Phase 5: DMG Creation ---
     create_dmg
-
-    # --- Phase 6: Notarization ---
-    if [ -n "$FINAL_DMG_PATH" ]; then
-        notarize_dmg "$FINAL_DMG_PATH"
-    else
-        echo "⚠️ FINAL_DMG_PATH not set; skipping notarization phase"
-    fi
 
     final_summary
     echo "\n🎉 Final process completed successfully!"
@@ -1885,5 +1864,9 @@ main() {
         echo "✅ Duplicate RPATH pruning complete for $root"
     }
 
-# Run the main function
-main
+# Signing Step 7 reuses the prepared layout without modifying sealed binaries.
+if [ "${MANIVAULT_SIGNING_FINALIZE:-0}" = 1 ]; then
+    create_dmg
+else
+    main
+fi

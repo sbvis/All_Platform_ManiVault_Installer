@@ -199,6 +199,31 @@
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
       "Core source directory": null
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Display name": "CytosploreViewerLazyTest",
+      "App bundle": "ManiVault Studio.app",
+      "App version": "2027.0.0",
+      "Build type": "Release",
+      "Core ref": "feature/lazy-pointdata",
+      "Architectures": "x86_64;arm64",
+      "Minimum macOS": "13.3",
+      "Minimum core version": "1.5.1",
+      "Source root": "sources/cytosploreviewerlazytest",
+      "Build root": "builds/cytosploreviewerlazytest/build/cytosploreviewerlazytest",
+      "Install directory": "builds/cytosploreviewerlazytest/install/cytosploreviewerlazytest",
+      "Install copy directory": "builds/cytosploreviewerlazytest/installCopy/cytosploreviewerlazytest",
+      "DMG staging directory": "builds/cytosploreviewerlazytest/dmg_temp_content/cytosploreviewerlazytest",
+      "DMG output directory": "application",
+      "Repository base URL": "https://github.com/ManiVaultStudio",
+      "Customization folder": "true",
+      "Dependency mode": "if-missing",
+      "Qt version": "6.10.3",
+      "Qt directory": "libraries/qt/6.10.3/macos",
+      "Vulkan SDK version": "1.4.350.0",
+      "Vulkan SDK directory": "",
+      "Core source directory": ""
     }
   ]
 }

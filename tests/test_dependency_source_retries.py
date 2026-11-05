@@ -32,3 +32,19 @@ class SourceRetryTests(unittest.TestCase):
                 (root / 'notes.txt').unlink()
                 (root / 'source.cpp').write_text('edited')
                 self.assertIn('source.cpp', status())
+
+    def test_hdilib_retry_allows_generated_files_and_protects_user_files(self):
+        source = (ROOT / 'scripts/platforms/macos/dependencies/build_hdilibvulkan.sh').read_text()
+        expression = re.search(r'generated_changes=\$\((.*?)\)\n', source).group(1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(['git', 'init', '-q', directory], check=True)
+            for folder in ['build_universal', 'install_universal', 'vcpkg_installed']:
+                output = root / folder
+                output.mkdir()
+                (output / 'output').write_text('generated')
+            def status():
+                return subprocess.check_output(['bash', '-c', expression], env=dict(os.environ, HDILIB_SRC=directory), text=True).strip()
+            self.assertEqual(status(), '')
+            (root / 'user.cpp').write_text('keep')
+            self.assertIn('user.cpp', status())

@@ -9,46 +9,19 @@ const start = source.indexOf("function workflowStepStates(");
 const end = source.indexOf("\nconst ", start);
 const context = vm.createContext({});
 vm.runInContext(source.slice(start, end), context);
-const states = (run, lines) =>
-  Array.from(context.workflowStepStates(run, lines));
-assert.deepEqual(
-  states({ action: "full", active: true }, ["[studio-stage:3:running]"]),
-  ["completed", "completed", "running", "pending", "pending"],
-);
-assert.deepEqual(
-  states({ action: "full", status: "failed" }, [
-    "[studio-stage:4:running]",
-    "[studio-stage:4:failed]",
-  ]),
-  ["completed", "completed", "completed", "failed", "pending"],
-);
-assert.deepEqual(states({ Action: "package", Status: "succeeded" }), [
-  "skipped",
-  "skipped",
-  "skipped",
-  "skipped",
-  "completed",
-]);
-assert.deepEqual(
-  states({ action: "full", status: "dry-run" }),
-  Array(5).fill("preview"),
-);
-assert.deepEqual(
-  states({ action: "full", status: "interrupted" }, [
-    "[studio-stage:2:running]",
-  ]),
-  ["completed", "interrupted", "pending", "pending", "pending"],
-);
-assert.deepEqual(
-  states({ action: "build", active: true, paused: true }, [
-    "Configuring CMake...",
-  ]),
-  ["completed", "completed", "skipped", "paused", "skipped"],
-);
-assert.deepEqual(
-  states({ action: "full", status: "failed" }),
-  Array(5).fill("pending"),
-);
+const states = (run, lines, signing = false) => Array.from(context.workflowStepStates(run, lines, signing));
+assert.deepEqual(states({action:"full",active:true},["[studio-stage:3:running]"]),["completed","completed","running","pending","pending","pending"]);
+assert.deepEqual(states({action:"full",status:"failed"},["[studio-stage:4:running]","[studio-stage:4:failed]"]),["completed","completed","completed","failed","pending","pending"]);
+assert.deepEqual(states({Action:"package",Status:"succeeded"}),["skipped","skipped","skipped","skipped","completed","completed"]);
+assert.deepEqual(states({action:"full",status:"dry-run"}),Array(6).fill("preview"));
+assert.deepEqual(states({action:"full",status:"interrupted"},["[studio-stage:2:running]"]),["completed","interrupted","pending","pending","pending","pending"]);
+assert.deepEqual(states({action:"build",active:true,paused:true},["Configuring CMake..."]),["completed","completed","skipped","paused","skipped","skipped"]);
+assert.deepEqual(states({action:"full",status:"failed"}),Array(6).fill("pending"));
+assert.equal(states(null,[],false).length,6);
+assert.equal(states(null,[],true).length,7);
+assert.deepEqual(states({action:"full",active:true},["[studio-stage:7:running]"],true),["completed","completed","completed","completed","completed","completed","running"]);
+assert.equal(states({action:"full",status:"succeeded"},[],true)[6],"pending");
+assert.equal(states({action:"full",status:"succeeded"},["[studio-stage:7:completed]"],true)[6],"completed");
 console.log("Workflow stage checks passed.");
 // A compiler counter must never become a shrinking overall progress bar.
 const nodes = new Map();
@@ -102,7 +75,7 @@ assert.deepEqual(
   states({ action: "full", active: true, workflowStage: 4 }, [
     "[1/2] Compiler task",
   ]),
-  ["completed", "completed", "completed", "running", "pending"],
+  ["completed", "completed", "completed", "running", "pending", "pending"],
 );
 const platformSource = source.slice(source.indexOf('function projectPlatformDetails('), source.indexOf('function updateProject()'));
 vm.runInContext(platformSource, context);

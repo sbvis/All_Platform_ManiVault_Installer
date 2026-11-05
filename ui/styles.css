@@ -3654,3 +3654,31 @@ body.reduce-motion .add-popover button {
 .activity-history-grid .run:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .activity-history-grid .run.selected,
 .activity-history-grid .run.selected:hover { background: var(--accent-soft); }
+/* Project material browsing stays inside its editor; lists never paginate. */
+.materials-form { width: min(100%, 980px); }
+dialog:has(.materials-form) { width: min(1080px, 94vw); }
+.materials-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.materials-head > :first-child { margin-right: auto; overflow-wrap: anywhere; }
+.materials-layout { display: grid; grid-template-columns: minmax(180px, 30%) minmax(0, 1fr); gap: 12px; min-height: 360px; }
+.materials-browser, .material-preview { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; min-width: 0; }
+.materials-path { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; margin-bottom: 8px; }
+.materials-list { max-height: 48vh; overflow-y: auto; scrollbar-gutter: stable; }
+.material-file { display: grid; grid-template-columns: 16px minmax(0,1fr) auto; gap: 7px; width: 100%; padding: 9px 6px; border: 0; background: transparent; text-align: left; color: inherit; cursor: pointer; }
+.material-file > span:nth-child(2) { overflow-wrap: anywhere; }
+.material-file.selected, .material-file:hover { background: var(--line); }
+.material-image { width: 100%; max-height: 44vh; object-fit: contain; margin-top: 12px; }
+#materialEditor { width: 100%; min-height: 300px; max-height: 50vh; margin-top: 10px; font: 12px/1.6 ui-monospace, monospace; tab-size: 2; }
+.material-roles > .form { margin-top: 12px; }
+.material-upload { cursor: pointer; }
+@media(max-width: 720px) { .materials-layout { grid-template-columns: 1fr; } .materials-list { max-height: 24vh; } }
+.manager-selection-tools { display:flex; align-items:center; gap:5px; min-height:38px; flex:none; }
+.manager-selection-tools .icon-action { width:30px; height:30px; min-width:30px; }
+#repositoryManagerList, #installers { overflow-y:auto; scrollbar-gutter:stable; max-height:calc(100vh - 390px); min-height:100px; align-content:start; }
+.manager-repository.selectable-repository, .project-editor .manager-repository.selectable-repository { grid-template-columns:20px minmax(0,1fr) auto; }
+.manager-repository.selected { background:var(--accent-soft); }
+.manager-select { width:16px; height:16px; accent-color:var(--accent); cursor:pointer; }
+.installers-list .installer-selection-row { grid-template-columns:20px minmax(0,1fr) auto; }
+.installer-selection-row > .manager-select { grid-row:span 2; align-self:center; }
+.installer-selection-row > .run-date { grid-column:2 / -1; }
+.form .advanced-fields > .field > label, .form details.material-roles .field > label { display:block; }
+.form .advanced-fields { padding-top:10px; }

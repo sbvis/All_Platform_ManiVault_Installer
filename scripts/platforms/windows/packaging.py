@@ -17,6 +17,12 @@ class WindowsPackaging:
             'CPACK_PACKAGE_VERSION': self.project['App version'], 'CPACK_PACKAGE_FILE_NAME': name,
             'CPACK_PACKAGE_DIRECTORY': package_output, 'CPACK_PACKAGE_INSTALL_DIRECTORY': self.project.get('Display name', self.profile),
             'CPACK_NSIS_DISPLAY_NAME': self.project.get('Display name', self.profile), 'CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL': 'ON'}
+        icon = self.context.get('assets', {}).get('Windows icon')
+        if icon:
+            icon_path = self.resolve(icon, self.root)
+            if not icon_path.is_file(): raise RuntimeError('The configured Windows installer icon is missing.')
+            values['CPACK_NSIS_MUI_ICON'] = icon_path
+            values['CPACK_NSIS_MUI_UNIICON'] = icon_path
         from scripts.platforms.windows.toolchain import nsis
         makensis = nsis()
         values['CPACK_NSIS_EXECUTABLE'] = makensis
