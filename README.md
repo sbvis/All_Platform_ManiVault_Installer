@@ -65,7 +65,7 @@ Do not copy `.venv` or build directories to another computer. The launcher repla
 
 No personal GitHub token or repository-specific secret is required in the tracked source. The workflows follow the current repository automatically. Changing the installer repository's remote does not require editing application code.
 
-Use a normal clone or a source-only `git archive` when sharing. Keep generated data and credentials out of the copy. The [sharing and migration guide](docs/sharing.md) covers a new remote, a fresh repository without old history, application-source changes, credentials, and clean-machine setup. Run `python scripts/common/repository/audit.py` before publishing.
+Use `python -m scripts.common.repository.export_source` to share source without Git history, `.github`, credentials, or local state. Keep generated data and credentials out of the copy. The [sharing and migration guide](docs/sharing.md) covers a new remote, a fresh repository without old history, application-source changes, credentials, and clean-machine setup. Run `python scripts/common/repository/audit.py` before publishing.
 
 ## Command line
 
