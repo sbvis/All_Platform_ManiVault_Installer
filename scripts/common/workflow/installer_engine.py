@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 from installer_runtime.common.platform import host, process_tree
 from installer_runtime.common.performance import automatic_jobs
 from installer_runtime.common.dependency_config import version_environment
+from installer_runtime.common.portable_paths import display_text, portable_path
 from installer_runtime.common.database import load_database as open_database_store, append_log_row, save_database, ensure_log_schema
 
 DB = ROOT / "installer_database" / "projects.json"
@@ -43,7 +44,7 @@ def emit(*args: Any, **kwargs: Any) -> None:
     """A closed app/terminal output pipe must never kill a running build."""
     output = kwargs.get("file", sys.stdout)
     try:
-        builtins.print(*args, **kwargs)
+        builtins.print(*(display_text(value, ROOT) if isinstance(value, (str, Path)) else value for value in args), **kwargs)
     except BrokenPipeError:
         if output is sys.stdout:
             sys.stdout = open(os.devnull, "w")
@@ -328,6 +329,8 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
     if not core_parts:
         raise ValueError(f"Minimum core version must be semantic version format: {minimum_core}")
     def asset_path(key: str, default: Path) -> str:
+        if asset.get(key) == "":
+            return ""
         return str(absolute(val(asset, key), default))
     env_values = {
         "PROFILE_NAME": profile, "PROJECT_FOLDER_NAME": profile, "APP_VERSION": val(project, "App version", "1.0.0"),
@@ -362,7 +365,16 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
     temp_dir = dependency_manifest.parent
     temp_dir.mkdir(parents=True, exist_ok=True)
     env_path = temp_dir / "project.env"
-    (temp_dir / "native-context.json").write_text(json.dumps({"profile": profile, "project": project, "repositories": repos_for(profile, repo_rows), "assets": asset}, indent=2) + "\n")
+    from installer_runtime.common.signing.credentials import CredentialStore
+    signing_configured = CredentialStore(ROOT).configured
+    public_output = env_values["OUTPUT_DIR"]
+    context_project = dict(project)
+    if signing_configured:
+        env_values["OUTPUT_DIR"] = str(temp_dir / "unsigned-output")
+        context_project["DMG output directory"] = env_values["OUTPUT_DIR"]
+    (temp_dir / "native-context.json").write_text(json.dumps({"profile": profile, "project": context_project,
+        "repositories": repos_for(profile, repo_rows), "assets": asset, "signing_configured": signing_configured,
+        "output_directory": env_values["OUTPUT_DIR"], "signing_output_directory": public_output}, indent=2) + "\n")
     env_path.write_text("\n".join(f"{key}={shlex.quote(str(value))}" for key, value in env_values.items()) + "\n", encoding="utf-8")
     return env_path, source
 
@@ -485,7 +497,7 @@ def run_logged(command: list[str], *, cwd: Path, env: dict[str, str] | None, log
     try:
         assert process.stdout is not None
         for line in process.stdout:
-            line = line.rstrip("\n")
+            line = display_text(line.rstrip("\n"), ROOT)
             emit(line, flush=True)
             if LIVE_LOG_HANDLE is not None:
                 LIVE_LOG_HANDLE.write(line + "\n")
@@ -589,16 +601,48 @@ def build_project(env_file: Path, skip_clean: bool, logs: list[tuple[str, str, s
     run_logged(command, cwd=ROOT, env=env, logs=logs, stage="project build")
 
 
-def package_project(env_file: Path, logs: list[tuple[str, str, str]], *, dry_run: bool = False) -> None:
+def package_project(env_file: Path, logs: list[tuple[str, str, str]], *, dry_run: bool = False) -> Path | None:
     env = os.environ.copy()
+    env["MANIVAULT_PYTHON"] = sys.executable
     if dry_run:
         env["DRY_RUN"] = "true"
+    context = json.loads(env_file.with_name("native-context.json").read_text())
+    output = Path(context["output_directory"])
+    from installer_runtime.common.platform import installer_suffixes
+    suffixes = {value.lower() for value in installer_suffixes()}
+    before = {path: (path.stat().st_mtime_ns, path.stat().st_size) for path in output.glob("*") if path.is_file()}
     if host() != "macos":
-        run_logged([sys.executable, str(SCRIPTS / "common/native_backend.py"), "package", "--context", str(env_file.with_name("native-context.json")),
-                    *(["--dry-run"] if dry_run else [])], cwd=ROOT, env=env, logs=logs, stage="installer package")
-        return
-    run_logged(["bash", str(SCRIPTS / "platforms/macos/entrypoints" / "create_installer.sh"), str(env_file)], cwd=ROOT,
-               env=env, logs=logs, stage="installer package")
+        command = [sys.executable, str(SCRIPTS / "common/native_backend.py"), "package", "--context", str(env_file.with_name("native-context.json")),
+                   *(["--dry-run"] if dry_run else [])]
+    else:
+        command = ["bash", str(SCRIPTS / "platforms/macos/entrypoints/create_installer.sh"), str(env_file)]
+    run_logged(command, cwd=ROOT, env=env, logs=logs, stage="installer package")
+    if dry_run:
+        return None
+    generated = [path for path in output.glob("*") if path.is_file() and path.suffix.lower() in suffixes
+                 and before.get(path) != (path.stat().st_mtime_ns, path.stat().st_size)]
+    if len(generated) != 1:
+        raise RuntimeError("Packaging must produce one identifiable installer for verification and signing.")
+    return generated[0]
+
+
+def verify_generated(artifact: Path, logs):
+    run_logged([sys.executable, str(SCRIPTS / "common/signing/workflow.py"), "verify", str(artifact)],
+               cwd=ROOT, env=os.environ.copy(), logs=logs, stage="verify installer")
+
+
+def sign_generated(artifact: Path, env_file: Path, logs):
+    run_logged([sys.executable, str(SCRIPTS / "common/signing/workflow.py"), "sign", str(artifact), "--context", str(env_file)],
+               cwd=ROOT, env=os.environ.copy(), logs=logs, stage="sign installer")
+
+
+def package_verify_sign(env_file: Path, logs):
+    artifact = workflow_stage(5, logs, package_project, env_file, logs)
+    workflow_stage(6, logs, verify_generated, artifact, logs)
+    context = json.loads(env_file.with_name("native-context.json").read_text())
+    if context.get("signing_configured"):
+        workflow_stage(7, logs, sign_generated, artifact, env_file, logs)
+
 
 
 def diagnose_project(profile: str, project: dict[str, Any], assets: list[dict[str, Any]], repo_rows: list[dict[str, Any]], dependency_path: Path, logs: list[tuple[str, str, str]]) -> int:
@@ -723,14 +767,14 @@ def append_run(book: Any, profile: str, action: str, started: str, status: str, 
                     if str(sheet.cell(number, headers["Run ID"]).value) == run_id), None)
         values = {"Run ID": run_id, "Profile ID": profile, "Action": action, "Started UTC": started,
                   "Finished UTC": "" if status == "running" else dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-                  "Status": status, "DMG path": dmg, "Summary": summary}
+                  "Status": status, "DMG path": portable_path(dmg, ROOT) if dmg else "", "Summary": display_text(summary, ROOT)}
         if row is None:
             sheet.append([values.get(str(sheet.cell(1, col).value), "") for col in range(1, sheet.max_column + 1)])
         else:
             for key, value in values.items():
                 sheet.cell(row, headers[key]).value = value
         for level, stage, message in logs or []:
-            append_log_row(book["Logs"], run_id, profile, level, stage, message)
+            append_log_row(book["Logs"], run_id, profile, level, stage, display_text(message, ROOT))
         save_database(book, DB)
 
     finally:
@@ -751,7 +795,7 @@ def main() -> int:
         signal.signal(signal.SIGUSR1, _handle_engine_pause)
         signal.signal(signal.SIGUSR2, _handle_engine_pause)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("list", "check", "clone", "update", "dependencies", "package", "build", "full", "all", "install-dependency", "uninstall-dependency"))
+    parser.add_argument("action", choices=("list", "check", "clone", "update", "dependencies", "package", "build", "full", "all", "install-dependency", "uninstall-dependency", "sign"))
     parser.add_argument("profile", nargs="?")
     parser.add_argument("--dry-run", action="store_true")
     clean_group = parser.add_mutually_exclusive_group()
@@ -901,8 +945,8 @@ def main() -> int:
                     if host() == "macos":
                         installed = {entry["name"] for entry in entries if any(path.exists() for path in output_paths(ROOT, entry))}
                     else:
-                        from scripts.common.native_backend import installed_entry
-                        installed = {entry["name"] for entry in entries if installed_entry(entry, entries, ROOT)}
+                        from scripts.common.native_backend import present_entry
+                        installed = {entry["name"] for entry in entries if present_entry(entry, ROOT)}
                     if dependency_order(entries, args.dependency, installed, "uninstall") != removal_names:
                         raise ValueError("Dependencies changed. Review the removal plan again before continuing.")
                 elif removal_names != [args.dependency]:
@@ -927,8 +971,8 @@ def main() -> int:
                         except BlockingIOError:
                             raise ValueError("Another dependency operation is active.")
                         for name in removal_names:
-                            recovery = uninstall(ROOT, name, args.dependency_kind, entries, pins)
-                            logs.append(("INFO", "uninstall", f"Uninstalled {name}; recovery files: {recovery}. Project readiness will reflect missing outputs."))
+                            removed = uninstall(ROOT, name, args.dependency_kind, entries, pins)
+                            logs.append(("INFO", "uninstall", f"Uninstalled {name}; deleted {len(removed)} installation locations. Project readiness will reflect missing outputs."))
             elif args.dependency_kind == "pin":
                 run_logged([sys.executable, str(SCRIPTS / "common/dependencies/install_source.py"), args.dependency],
                            cwd=ROOT, env=os.environ.copy(), logs=logs, stage="install source")
@@ -969,7 +1013,12 @@ def main() -> int:
         if action == "dependencies":
             workflow_stage(2, logs, install_dependencies, dependency_path, project, args.dependency_mode or val(project, "Dependency mode", "if-missing"), logs)
         elif action == "package":
-            workflow_stage(5, logs, package_project, env_file, logs)
+            package_verify_sign(env_file, logs)
+        elif action == "sign":
+            from installer_runtime.common.signing.credentials import CredentialStore
+            if not CredentialStore(ROOT).configured:
+                raise ValueError("Configure signing credentials in Settings before running Step 7.")
+            package_verify_sign(env_file, logs)
         elif action in {"build", "full"}:
             workflow_stage(2, logs, install_dependencies, dependency_path, project, args.dependency_mode or val(project, "Dependency mode", "if-missing"), logs)
             if action == "full":
@@ -978,7 +1027,7 @@ def main() -> int:
                     raise RuntimeError("Setup checks failed; project build and installer creation were stopped.")
             workflow_stage(4, logs, build_project, env_file, args.skip_clean, logs)
             if action == "full":
-                workflow_stage(5, logs, package_project, env_file, logs)
+                package_verify_sign(env_file, logs)
         emit("Completed successfully.", flush=True)
         book, *_ = load_database()
         finalize_run(book, profile, action, started, "succeeded", "Completed successfully.", logs=logs, run_id=run_id)
@@ -989,7 +1038,7 @@ def main() -> int:
         summary = f"Operation interrupted (exit {interruption_code}). Complete output is preserved in the run log." if interrupted else str(exc)
         emit(f"Failed: {summary}", file=sys.stderr, flush=True)
         if LIVE_LOG_HANDLE is not None:
-            LIVE_LOG_HANDLE.write(f"ERROR: {summary}\n")
+            LIVE_LOG_HANDLE.write(f"ERROR: {display_text(summary, ROOT)}\n")
             LIVE_LOG_HANDLE.flush()
         if action == "dependencies":
             detail = next((message for level, stage, message in reversed(logs) if stage == "dependencies" and level in {"ERROR", "WARNING"} and (" failed" in message.lower() or "download failed" in message.lower())), "")

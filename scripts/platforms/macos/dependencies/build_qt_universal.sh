@@ -66,7 +66,7 @@ verify_qt() {
     fi
 
     # Essential frameworks, including Qt Concurrent.
-    for binary in QtCore QtGui QtWidgets QtConcurrent QtWebEngineCore QtWebEngineWidgets; do
+    for binary in QtCore QtGui QtWidgets QtConcurrent QtWebEngineCore QtWebEngineWidgets QtSerialPort; do
 
         framework_binary="$root/lib/$binary.framework/Versions/A/$binary"
 
@@ -85,7 +85,7 @@ verify_qt() {
     done
 
     # Verify essential CMake components.
-    for package in Qt6Concurrent Qt6WebEngineCore Qt6WebEngineWidgets; do
+    for package in Qt6Concurrent Qt6WebEngineCore Qt6WebEngineWidgets Qt6SerialPort; do
 
         if [ ! -f "$root/lib/cmake/$package/${package}Config.cmake" ]; then
             echo "Required Qt component is missing: $package" >&2
@@ -288,7 +288,7 @@ while IFS= read -r module; do
 
     # Keep downloads focused on modules used by the projects. Extra permitted
     # modules can be requested explicitly without changing this script.
-    case " ${QT_EXTRA_MODULES:-} qtwebengine qtwebchannel qtpositioning qtimageformats qtsvg qtshadertools " in
+    case " ${QT_EXTRA_MODULES:-} qtwebengine qtwebchannel qtpositioning qtserialport qtimageformats qtsvg qtshadertools " in
         *" $module "*) QT_MODULES+=("$module") ;;
     esac
 
@@ -358,6 +358,7 @@ retry "$AQTVENV/bin/python" -m aqt install-qt \
     "$QT_ARCH" \
     --outputdir "$(dirname "$(dirname "$QT_DIR")")" \
     --archive-dest "$QT_ARCHIVE_DIR" \
+    --keep \
     --modules "${QT_MODULES[@]}"
 
 # ---------------------------------------------------------------------------

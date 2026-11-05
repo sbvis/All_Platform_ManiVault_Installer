@@ -116,3 +116,34 @@ Installing a library shows missing prerequisites in build order before starting.
 Click a run row or its checkbox to toggle selection. Shift-click selects a range. The run list scrolls without pagination, and selection stays in place during polling. The compact toolbar selects all finished runs, clears selection, or deletes the selected history and log files. Hover over an icon for its action. Active runs cannot be deleted, and installer files are kept. Summaries wrap long paths and can be resized vertically.
 
 Core also requires the pinned `biovault_bfloat16` header source. It is assigned to each configured project and installed automatically during dependency preparation. Its header and license must exist, not only a version marker. Core's generated external-source folder is seeded before configuration on each platform. Do not remove a source registration solely because it is header-only or downloaded into Core's external folder.
+
+### Jupyter runtime dependencies
+
+JupyterPlugin requires the managed OpenSSL SDK. Preparing dependencies builds
+OpenSSL through vcpkg; Mac builds merge static Intel and Apple Silicon archives
+and retain architecture-specific generated headers. No Conda OpenSSL installation
+or private download service is needed. Only projects with JupyterPlugin enabled
+list OpenSSL as a required project dependency.
+
+On macOS, JupyterLauncher loads the Python library selected by the user at runtime.
+The bridge uses the matching Python development headers during compilation and
+resolves Python symbols from that runtime, avoiding a link to a build machine's
+Python library. The runtime Python version must match the bridge's major/minor
+version, and its architecture must match the running application. The installer
+does not bundle a Python environment. Source adjustments are made in build-folder
+overlays; cloned upstream source files stay unchanged.
+
+HDILib remains a direct build. Its managed Kompute headers precede system include
+folders so a separately installed fmt cannot introduce incompatible linker symbols.
+Changes to the HDILib recipe invalidate its saved dependency receipt automatically.
+
+Qt Positioning's NMEA plugin also requires Qt SerialPort. The managed Qt module
+set includes SerialPort on all platforms, and the Mac kit check verifies its
+framework and CMake package before accepting a cached installation. Packaging
+checks Qt references throughout the app, plugins, and plugin dependencies and
+fails if a required framework is absent. Mac installers use the system libiconv;
+they do not copy unrelated Conda or Homebrew copies into the app.
+
+### Portable paths
+
+Folder settings use workspace-relative paths, or `~/` for folders inside the current user's home. Activity messages and downloaded logs replace machine-specific absolute paths with portable references. Existing folder settings are converted when loaded; existing activity records are converted when history is saved. Build tools may still require absolute paths internally in ignored, machine-local working files. Do not copy build caches to another machine; regenerate them after cloning.

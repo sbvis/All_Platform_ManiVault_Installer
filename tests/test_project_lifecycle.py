@@ -50,9 +50,11 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual([p['id'] for p in item['projects']], [profile])
         entries = entries_from_rows(app.read_rows('Dependencies'))
         with contextlib.redirect_stdout(io.StringIO()):
-            recovery = uninstall(self.root, 'test-library', 'recipe', entries, [])
+            removed = uninstall(self.root, 'test-library', 'recipe', entries, [])
         self.assertFalse(output.exists())
-        self.assertTrue((recovery / 'restore.json').exists())
+        self.assertFalse(output.parent.exists())
+        self.assertEqual(removed, [output.parent.resolve()])
+        self.assertFalse((self.root / '.installer_runtime/uninstalled').exists())
         status = next(p for p in self.readiness() if p['Profile ID'] == profile)
         self.assertIn('test-library', [d['name'] for d in status['Missing dependencies']])
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -66,6 +68,11 @@ class LifecycleTests(unittest.TestCase):
         self.add_test_library()
         required_before = [r for r in app.read_rows('ProjectDependencies') if r['Dependency'] == 'test-library']
         row = next(r for r in app.read_rows('Dependencies') if r['Name'] == 'test-library')
+        for operation in [app.remove_entry, app.deletion_plan]:
+            with self.assertRaisesRegex(ValueError, 'Uninstall'):
+                operation({'kind': 'dependency', 'values': {'Name': 'test-library'}})
+        with contextlib.redirect_stdout(io.StringIO()):
+            uninstall(self.root, 'test-library', 'recipe', entries_from_rows(app.read_rows('Dependencies')), [])
         app.remove_entry({'kind': 'dependency', 'values': {'Name': 'test-library'}})
         self.assertTrue(any(d['name'] == 'test-library' and d['reason'] == 'Not registered' for p in self.readiness() for d in p['Missing dependencies']))
         app.add_entry({'kind': 'dependency', 'values': {**row, 'Projects': '[]'}})

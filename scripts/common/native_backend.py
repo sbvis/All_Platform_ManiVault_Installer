@@ -22,16 +22,39 @@ from scripts.common.operation_lock import dependency_operation
 from scripts.platforms.windows.packaging import WindowsPackaging
 from scripts.platforms.linux.packaging import LinuxPackaging
 
-PORTS = {'lz4': ['lz4'], 'flann': ['flann'], 'hdf5-zlib': ['hdf5', 'zlib'],
+PORTS = {'openssl': ['openssl'], 'lz4': ['lz4'], 'flann': ['flann'], 'hdf5-zlib': ['hdf5', 'zlib'],
          'fmt': ['fmt'], 'glfw': ['glfw3'], 'qads': ['qt-advanced-docking-system'],
          'kompute': ['kompute'], 'cups': ['cups'], 'libpng': ['libpng'], 'imagemagick': ['imagemagick']}
 QT_PORTS = ['qtbase', 'qtdeclarative', 'qtwebengine', 'qtwebchannel', 'qtpositioning',
-            'qtimageformats', 'qtsvg', 'qtshadertools', 'qttools', 'qttranslations']
+            'qtserialport', 'qtimageformats', 'qtsvg', 'qtshadertools', 'qttools', 'qttranslations']
 
 
 def resolve(value: str, default: Path) -> Path:
     path = Path(value).expanduser() if value else default
     return path if path.is_absolute() else ROOT / path
+
+
+def removable_packages(installed: Path, triplet: str, ports: list[str]):
+    """Keep secondary packages still required by unrelated installed packages."""
+    from email.parser import Parser
+    status = installed / 'vcpkg/status'
+    graph = {}
+    if status.is_file():
+        for paragraph in status.read_text().split('\n\n'):
+            row = Parser().parsestr(paragraph)
+            if row.get('Architecture') != triplet or row.get('Status') != 'install ok installed':
+                continue
+            dependencies = {part.strip().split()[0].split(':')[0] for part in row.get('Depends', '').split(',') if part.strip()}
+            graph[row.get('Package', '')] = dependencies
+    selected, keep = set(ports), set()
+    while True:
+        needed = set().union(*(dependencies for package, dependencies in graph.items() if package not in selected or package in keep)) if graph else set()
+        updated = keep | selected.intersection(needed)
+        if updated == keep:
+            break
+        keep = updated
+    users = {port: sorted(package for package, dependencies in graph.items() if port in dependencies and (package not in selected or package in keep)) for port in keep}
+    return [port for port in ports if port not in keep], users
 
 
 def selected_entries(entries: list[dict], selected: str = '') -> list[dict]:
@@ -69,7 +92,7 @@ def native_manifest(entries: list[dict], system: str, qt_version: str, baseline:
     overrides = [{'name': name, 'version': qt_version} for name in QT_PORTS]
     for entry in entries:
         pin = entry['version'].split()[0].lstrip('v')
-        names = {'lz4': 'lz4', 'glfw': 'glfw3', 'libpng': 'libpng', 'imagemagick': 'imagemagick'}
+        names = {'openssl': 'openssl', 'lz4': 'lz4', 'glfw': 'glfw3', 'libpng': 'libpng', 'imagemagick': 'imagemagick'}
         if entry['name'] in names:
             overrides.append({'name': names[entry['name']], 'version': pin})
         if entry['name'] == 'hdf5-zlib':
@@ -294,17 +317,30 @@ vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")
         binary = ROOT / 'libraries/.tools/vcpkg' / ('vcpkg.exe' if self.system == 'windows' else 'vcpkg')
         ports = PORTS.get(name, []) if not (name == 'cups' and self.system == 'windows') else []
         if ports:
-            self.run([binary, 'remove', '--classic', '--x-install-root=' + str(self.state / 'installed'), '--overlay-triplets=' + str(self.state / 'triplets'),
-                      *[port + ':' + self.triplet for port in ports]])
+            removable, shared = removable_packages(self.state / 'installed', self.triplet, ports)
+            if ports[0] in shared:
+                raise ValueError('Uninstall ' + ', '.join(shared[ports[0]]) + ' first; they still require ' + ports[0] + '.')
+            if removable:
+                self.run([binary, 'remove', '--classic', '--x-install-root=' + str(self.state / 'installed'), '--overlay-triplets=' + str(self.state / 'triplets'),
+                          *[port + ':' + self.triplet for port in removable]])
+            for port, users in shared.items():
+                print('Keeping shared package ' + port + ': required by ' + ', '.join(users))
         if name == 'hdilib-vulkan' and self.hdi.exists():
-            import uuid
-            self.hdi.rename(self.state / ('hdilib-uninstalled-' + uuid.uuid4().hex[:8]))
+            shutil.rmtree(self.hdi)
+            for previous in self.state.glob('hdilib-uninstalled-*'):
+                if previous.is_dir() and not previous.is_symlink():
+                    shutil.rmtree(previous)
         saved.pop(name)
         from installer_runtime.common.database import _write_json
         _write_json(receipt, saved)
         requests = self.state / 'requests.json'
         if requests.exists(): _write_json(requests, [n for n in json.loads(requests.read_text()) if n != name])
-        print('Uninstalled ' + name + '; matching packages can be restored from the vcpkg cache.')
+        manifest_file = self.state / 'vcpkg.json'
+        if manifest_file.is_file():
+            data = json.loads(manifest_file.read_text())
+            data['dependencies'] = [spec for spec in data.get('dependencies', []) if (spec if isinstance(spec, str) else spec.get('name')) not in ports]
+            _write_json(manifest_file, data)
+        print('Uninstalled ' + name + ': installed package files deleted; download and build caches retained.')
 
     def cmake_options(self, prefix: Path) -> list:
         vcpkg = ROOT / 'libraries/.tools/vcpkg/scripts/buildsystems/vcpkg.cmake'
@@ -360,7 +396,21 @@ vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")
             if not self.dry_run and repo.get('Group') == 'core':
                 from scripts.common.dependencies.core_sources import seed_core_sources
                 seed_core_sources(source, ROOT / 'libraries', ROOT / 'installer_database/source_pins.json')
-            self.configure_build(source, self.build / name, self.install,
+            build_directory = self.build / name
+            if name == 'JupyterPlugin' and not self.dry_run:
+                from scripts.common.dependencies.patch_jupyter_runtime import patch
+                from scripts.common.lib.source_timestamps import begin, finish
+                overlay = self.build / '_source_overrides' / name
+                timestamp_state = self.build / '.source-times-JupyterPlugin.json'
+                begin(overlay, timestamp_state)
+                if overlay.exists():
+                    shutil.rmtree(overlay)
+                shutil.copytree(source, overlay, ignore=shutil.ignore_patterns('.git'))
+                patch(overlay, self.system)
+                finish(overlay, timestamp_state)
+                source = overlay
+                build_directory = self.build / (name + '-overlay')
+            self.configure_build(source, build_directory, self.install,
                 ['-DMV_INSTALL_DIR=' + str(self.install), '-DManiVault_DIR=' + str(self.install / 'cmake/mv'),
                  '-DQt6_DIR=' + str(self.prefix / 'share/Qt6'), '-DHDILib_DIR=' + str(self.hdi / 'lib/cmake/HDILib')])
 
@@ -430,6 +480,13 @@ vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")
 
 
 
+
+
+def present_entry(entry: dict, root: Path = ROOT, system: str | None = None) -> bool:
+    tag = (system or host()) + '-' + target_architecture(system or host())
+    state = root / 'libraries/native' / tag
+    receipt = state / 'prepared.json'
+    return receipt.is_file() and entry['name'] in json.loads(receipt.read_text())
 
 
 def installed_entry(entry: dict, entries: list[dict], root: Path = ROOT, system: str | None = None) -> bool:

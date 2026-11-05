@@ -112,7 +112,7 @@ def prepare_ports(root: Path, libraries: Path, entries: list[dict], qt_version: 
         if recipe.exists():
             shutil.rmtree(recipe)
         # Cache keys include recipe inputs, without unrelated app/configuration files.
-        known = {'qt', 'openmp', 'lz4', 'flann', 'hdf5-zlib', 'cups', 'qads', 'fmt', 'kompute', 'glfw'}
+        known = {'openssl', 'qt', 'openmp', 'lz4', 'flann', 'hdf5-zlib', 'cups', 'qads', 'fmt', 'kompute', 'glfw'}
         if entry['name'] in known or entry['script'].upper() == 'GENERIC':
             files = ['scripts/common/dependencies/vcpkg_recipe.py', 'scripts/common/dependencies/download_archive.sh']
             if entry['script'].upper() == 'GENERIC':
@@ -235,6 +235,42 @@ def publish(installed: Path, libraries: Path, names: list[str], overlay: Path) -
                 backup.parent.mkdir(parents=True, exist_ok=True)
                 alias.rename(backup)
             alias.symlink_to(os.path.relpath(target, alias.parent), target_is_directory=True)
+
+
+def remove_installed(libraries: Path, name: str) -> bool:
+    """Remove the active vcpkg package as well as the separately published SDK."""
+    if name in EXTERNAL:
+        return False
+    installed = libraries / '.vcpkg/installed'
+    records = sorted((installed / 'vcpkg/info').glob('mv-' + name + '_*.list'))
+    metadata = libraries / '.vcpkg/manifest/vcpkg.json'
+    if not records and not metadata.is_file():
+        return False
+    (libraries / '.vcpkg').mkdir(parents=True, exist_ok=True)
+    with (libraries / '.vcpkg/backend.lock').open('a+') as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('Another package operation is active. Wait for it to finish.') from None
+        binary = libraries / '.tools/vcpkg' / ('vcpkg.exe' if os.name == 'nt' else 'vcpkg')
+        if records and not binary.is_file():
+            raise RuntimeError('The package manager is missing; restore vcpkg before uninstalling its packages.')
+        for triplet in sorted({record.stem.rsplit('_', 1)[-1] for record in records}):
+            run([binary, 'remove', 'mv-' + name + ':' + triplet, '--classic',
+                 '--x-install-root=' + str(installed),
+                 '--overlay-triplets=' + str(libraries / '.vcpkg/triplets')])
+            staging = binary.parent / 'packages' / ('mv-' + name + '_' + triplet)
+            if staging.is_symlink():
+                staging.unlink()
+            elif staging.is_dir():
+                shutil.rmtree(staging)
+        if metadata.is_file():
+            from installer_runtime.common.database import _write_json
+            manifest = json.loads(metadata.read_text())
+            manifest['dependencies'] = [value for value in manifest.get('dependencies', [])
+                if (value if isinstance(value, str) else value.get('name')) != 'mv-' + name]
+            _write_json(metadata, manifest)
+    return bool(records)
 
 
 def main() -> int:

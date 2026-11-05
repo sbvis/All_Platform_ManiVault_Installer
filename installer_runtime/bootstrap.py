@@ -25,7 +25,7 @@ def main():
         if not valid:
             runtime.rename(root / ('.venv.previous-' + uuid.uuid4().hex[:8]))
     if not python.is_file(): subprocess.run([sys.executable, '-m', 'venv', str(runtime)], check=True)
-    modules = 'import psutil' + ('; import dmgbuild' if sys.platform == 'darwin' else '')
+    modules = 'import psutil, keyring, cryptography' + ('; import dmgbuild' if sys.platform == 'darwin' else '')
     if subprocess.run([str(python), '-c', modules], capture_output=True).returncode:
         subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check', '--retries', '5', '--timeout', '60', '-r', str(root / 'requirements.txt')], check=True)
     env = dict(os.environ, PATH=str(python.parent) + os.pathsep + os.environ.get('PATH', ''))

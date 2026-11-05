@@ -136,7 +136,7 @@ if [ ! -d "$HDILIB_SRC/.git" ]; then
     echo "🔄 Cloning HDILib repository v2.0.1..."
     git clone --branch "$HDILIB_REF" --depth 1 https://github.com/biovault/HDILib.git "$HDILIB_SRC"
 else
-    generated_changes=$(git -C "$HDILIB_SRC" status --porcelain --untracked-files=all | grep -vE '^[? ][? ](build_universal/|install_universal/|vcpkg_installed/)' || true)
+    generated_changes=$(git -C "$HDILIB_SRC" status --porcelain --untracked-files=all | grep -vE '^\?\? (build_universal/|install_universal/|vcpkg_installed/)' || true)
     tracked_changes=$(git -C "$HDILIB_SRC" status --porcelain --untracked-files=no)
     if { [ -n "$generated_changes" ] || [ -n "$tracked_changes" ]; } && [ "${ALLOW_DEPENDENCY_SOURCE_RESET:-false}" != "true" ]; then
         echo "❌ HDILib checkout has local changes; refusing to switch away from the pinned ref." >&2
@@ -248,7 +248,7 @@ export VCPKG_MANIFEST_MODE=OFF
     -DCMAKE_INCLUDE_PATH="$OPENMP_INCLUDE" \
     \
     -DCMAKE_C_FLAGS="-arch x86_64 -arch arm64 -Xpreprocessor -fopenmp -I$OPENMP_INCLUDE" \
-    -DCMAKE_CXX_FLAGS="-arch x86_64 -arch arm64 -DGL_SILENCE_DEPRECATION -I$FLANN_DIR/include -Xpreprocessor -fopenmp -I$OPENMP_INCLUDE" \
+    -DCMAKE_CXX_FLAGS="-arch x86_64 -arch arm64 -DGL_SILENCE_DEPRECATION -I\"$LIBRARIES_ROOT/kompute/install_universal/include\" -I\"$LIBRARIES_ROOT/fmt/install_universal/include\" -I$FLANN_DIR/include -Xpreprocessor -fopenmp -I$OPENMP_INCLUDE" \
     \
     -DCMAKE_EXE_LINKER_FLAGS="-L$OPENMP_LIB -lomp" \
     -DCMAKE_SHARED_LINKER_FLAGS="-L$OPENMP_LIB -lomp" \

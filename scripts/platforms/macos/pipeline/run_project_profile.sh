@@ -52,7 +52,7 @@ fi
 if [ ! -f "$PROFILE_FILE" ]; then
     echo "Profile not found: $PROFILE_FILE"
     echo "Available profiles:"
-    ls -1 "$SCRIPTS_ROOT/project_profiles"/*.env 2>/dev/null | xargs -n1 basename | sed 's/\.env$//' || true
+    ls -1 "$SCRIPTS_ROOT/platforms/macos/project_profiles"/*.env 2>/dev/null | xargs -n1 basename | sed 's/\.env$//' || true
     exit 1
 fi
 

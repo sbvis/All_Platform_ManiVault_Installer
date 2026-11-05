@@ -131,6 +131,18 @@
       "Requires JSON": "[\"openmp\",\"lz4\",\"flann\",\"qads\",\"hdf5-zlib\",\"fmt\",\"kompute\",\"glfw\"]",
       "Recipe JSON": null,
       "Source URL": "https://github.com/biovault/HDILib.git"
+    },
+    {
+      "Name": "openssl",
+      "Version / commit": "3.6.5",
+      "Enabled": true,
+      "Linkage": "static",
+      "Build Script": "build_openssl_universal.sh",
+      "Artifacts JSON": "[\"libraries/openssl-3.6.5/build_universal/lib/libcrypto.a\", \"libraries/openssl-3.6.5/build_universal/lib/libssl.a\", \"libraries/openssl-3.6.5/build_universal/include/openssl/ssl.h\"]",
+      "Runtime Files JSON": "[]",
+      "Requires JSON": "[]",
+      "Recipe JSON": null,
+      "Source URL": "https://github.com/openssl/openssl"
     }
   ]
 }

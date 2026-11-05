@@ -18,7 +18,7 @@ class QtSetupTests(unittest.TestCase):
             python.write_text('''#!/bin/bash
 if [ "$1" = -c ]; then exit 0; fi
 if [ "$3" = list-qt ]; then
-    echo "qtwebengine qtwebchannel qtpositioning qtsvg qtshadertools qtimageformats qtcharts qtgraphs qt3d"
+    echo "qtwebengine qtwebchannel qtpositioning qtserialport qtsvg qtshadertools qtimageformats qtcharts qtgraphs qt3d"
     exit 0
 fi
 if [ "$3" = install-qt ]; then
@@ -28,11 +28,11 @@ if [ "$3" = install-qt ]; then
     mkdir -p "$QT_DIR/bin" "$QT_DIR/lib/cmake/Qt6"
     touch "$QT_DIR/bin/macdeployqt" "$QT_DIR/lib/cmake/Qt6/Qt6Config.cmake"
     chmod +x "$QT_DIR/bin/macdeployqt"
-    for framework in QtCore QtGui QtWidgets QtConcurrent QtWebEngineCore QtWebEngineWidgets; do
+    for framework in QtCore QtGui QtWidgets QtConcurrent QtWebEngineCore QtWebEngineWidgets QtSerialPort; do
         mkdir -p "$QT_DIR/lib/$framework.framework/Versions/A"
         touch "$QT_DIR/lib/$framework.framework/Versions/A/$framework"
     done
-    for component in Qt6Concurrent Qt6WebEngineCore Qt6WebEngineWidgets; do
+    for component in Qt6Concurrent Qt6WebEngineCore Qt6WebEngineWidgets Qt6SerialPort; do
         mkdir -p "$QT_DIR/lib/cmake/$component"
         touch "$QT_DIR/lib/cmake/$component/${component}Config.cmake"
     done
@@ -54,13 +54,14 @@ exit 99
             self.assertEqual(len(attempts), 2)
             self.assertIn('--archive-dest', attempts[-1])
             self.assertIn('qtwebengine', attempts[-1])
+            self.assertIn('qtserialport', attempts[-1])
             self.assertNotIn('qtcharts', attempts[-1])
             self.assertNotIn('qt3d', attempts[-1])
             result = subprocess.run(command, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(len((root / 'attempts').read_text().splitlines()), 2)
-            # A missing WebEngine binary must force repair, despite CMake metadata.
-            (Path(env['QT_DIR']) / 'lib/QtWebEngineCore.framework/Versions/A/QtWebEngineCore').unlink()
+            # A missing transitive Qt SerialPort binary must force repair despite metadata.
+            (Path(env['QT_DIR']) / 'lib/QtSerialPort.framework/Versions/A/QtSerialPort').unlink()
             result = subprocess.run(command, env=dict(env, ALWAYS_FAIL='1'), capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(len((root / 'attempts').read_text().splitlines()), 5)

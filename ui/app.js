@@ -1,23 +1,24 @@
 const nativeHost = window.MANIVAULT_HOST || {name: "macos", architecture: "x64"};
 /* Derive stage badges without treating a compiler sub-step as overall progress. */
-function workflowStepStates(run, messages = []) {
-  const result = Array(5).fill("pending");
+function workflowStepStates(run, messages = [], includeSigning = false) {
+  const result = Array(includeSigning ? 7 : 6).fill("pending");
   if (!run) return result;
   const action = run.action || run.Action;
   const status = String(run.status || run.Status || "").toLowerCase();
   const active = Boolean(run.active) || status === "running";
   const scope =
     {
-      full: [0, 1, 2, 3, 4],
+      full: includeSigning ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 5],
       build: [0, 1, 3],
       clone: [0],
       update: [0],
       dependencies: [1],
       check: [2],
-      package: [4],
+      package: includeSigning ? [4, 5, 6] : [4, 5],
+      sign: [4, 5, 6],
     }[action] || [];
   if (!scope.length) return result;
-  for (let i = 0; i < 5; i++) if (!scope.includes(i)) result[i] = "skipped";
+  for (let i = 0; i < result.length; i++) if (!scope.includes(i)) result[i] = "skipped";
   const lines = messages.map((row) =>
     typeof row === "string" ? row : String(row.Message || ""),
   );
@@ -28,7 +29,8 @@ function workflowStepStates(run, messages = []) {
     );
     if (marker) {
       current = Number(marker[1]) - 1;
-      if (scope.includes(current)) result[current] = marker[2];
+      if (current >= result.length || !scope.includes(current)) { current = null; continue; }
+      result[current] = marker[2];
       continue;
     }
     // Older engines have no stage events; use only explicit phase output.
@@ -57,11 +59,11 @@ function workflowStepStates(run, messages = []) {
   }
   if (
     Number.isInteger(run.workflowStage) &&
-    scope.includes(run.workflowStage - 1)
+    scope.includes(run.workflowStage - 1) && run.workflowStage <= result.length
   )
     current = run.workflowStage - 1;
   if (["succeeded", "success", "completed"].includes(status))
-    scope.forEach((i) => (result[i] = "completed"));
+    scope.forEach((i) => { if (i < result.length && (i !== 6 || lines.some((line) => /studio-stage:7:completed/.test(line)))) result[i] = "completed"; });
   else if (status === "dry-run") scope.forEach((i) => (result[i] = "preview"));
   else {
     if (current === null && scope.length === 1) current = scope[0];
@@ -111,6 +113,7 @@ const actionData = [
     "Create a installer from a completed build.",
     "Build & package",
   ],
+  ["Step 7 · Sign installer", "sign", "Sign and verify this project's prepared installer using the local credentials in Settings.", "Build & package"],
   [
     "Build installer",
     "full",
@@ -215,7 +218,7 @@ const groupIcons = {
 };
 function actionGroupMarkup(group) {
   return `<section class="action-group ${group === "Complete workflow" ? "complete-workflow" : ""}"><div class="action-group-title"><span class="group-icon">${groupIcons[group]}</span>${group}</div><div class="action-stack">${actionData
-    .filter((a) => a[3] === group)
+    .filter((a) => a[3] === group && (a[1] !== "sign" || state.signing?.configured))
     .map(
       (a) =>
         `<div class="action ${a[4] ? "primary-action" : ""}"><button class="btn ${a[4] ? "primary" : ""}" data-conflict data-tip="${esc(a[2])}" title="${esc(a[2])}" onclick="runAction('${a[1]}')">${esc(a[0])}</button></div>`,
@@ -224,74 +227,6 @@ function actionGroupMarkup(group) {
 }
 $("#prepareActions").innerHTML = actionGroupMarkup("Prepare");
 $("#actions").innerHTML = ["Build & package"].map(actionGroupMarkup).join("");
-const listPages = {};
-function fittedPageSize(name) {
-  const ids = {
-    plugins: "repositoryManagerList",
-    dependencies: "dependencyList",
-    runs: "runs",
-    installers: "installers",
-  };
-  const container = document.getElementById(ids[name]);
-  if (!container || !container.getClientRects().length)
-    return listPages[name]?.size || 6;
-  const first = container.firstElementChild;
-  const height =
-    first && !first.classList.contains("empty")
-      ? first.getBoundingClientRect().height
-      : { plugins: 46, dependencies: 55, runs: 60, installers: 70 }[name];
-  const available = innerHeight - container.getBoundingClientRect().top - 54;
-  return Math.max(
-    1,
-    Math.min(30, Math.floor(available / Math.max(height, 30))),
-  );
-}
-function pageRows(name, rows, query = "") {
-  let page = listPages[name];
-  if (!page || page.query !== query)
-    page = listPages[name] = { index: 0, query, size: fittedPageSize(name) };
-  const size = fittedPageSize(name);
-  if (page.size !== size) {
-    page.index = Math.floor((page.index * page.size) / size);
-    page.size = size;
-  }
-  page.index = Math.min(
-    page.index,
-    Math.max(0, Math.ceil(rows.length / size) - 1),
-  );
-  const start = page.index * size;
-  const pager = $(`#${name}Pager`);
-  if (pager)
-    pager.innerHTML =
-      rows.length > size
-        ? `<span>${start + 1}–${Math.min(start + size, rows.length)} of ${rows.length}</span><div><button class="btn icon-action" aria-label="Previous ${name}" onclick="changePage('${name}',-1)" ${page.index === 0 ? "disabled" : ""}>‹</button><button class="btn icon-action" aria-label="Next ${name}" onclick="changePage('${name}',1)" ${start + size >= rows.length ? "disabled" : ""}>›</button></div>`
-        : rows.length
-          ? `<span>${rows.length} ${name === "plugins" ? "repositories" : name}</span>`
-          : "";
-  return rows.slice(start, start + size);
-}
-let fitFrame = 0;
-function fitVisibleLists() {
-  cancelAnimationFrame(fitFrame);
-  fitFrame = requestAnimationFrame(() => {
-    if (currentView === "installers") drawInstallerList();
-    else if (currentView === "activity") drawRuns();
-    else if (buildSection === "project") drawRepositoryManager();
-  });
-}
-window.addEventListener("resize", fitVisibleLists);
-new ResizeObserver(fitVisibleLists).observe(
-  document.querySelector(".workspace-scroll"),
-);
-function changePage(name, offset) {
-  listPages[name].index += offset;
-  ({
-    plugins: drawRepositoryManager,
-    dependencies: renderDependencies,
-    runs: drawRuns,
-    installers: drawInstallerList,
-  })[name]();
-}
 function truth(x) {
   return x === true || ["true", "yes", "1"].includes(String(x).toLowerCase());
 }
@@ -353,7 +288,7 @@ function drawInstallerList() {
         ? Date.parse(a.modified) - Date.parse(b.modified)
         : Date.parse(b.modified) - Date.parse(a.modified),
   );
-  if (!items.length) $("#installersPager").innerHTML = "";
+  registerSelectionList("installers", items, query + sort);
   $("#installerCount").textContent = query
     ? `${items.length} of ${installerItems.length}`
     : `${items.length} available`;
@@ -362,21 +297,21 @@ function drawInstallerList() {
       query,
       sort,
       items,
-      page: listPages.installers?.index || 0,
-      size: fittedPageSize("installers"),
     });
   if (container.dataset.signature === signature) return;
   container.dataset.signature = signature;
+  const oldScroll = container.scrollTop;
   container.innerHTML = items.length
-    ? pageRows("installers", items, query + sort)
+    ? items
         .map(
           (i) =>
-            `<div class="run"><span class="run-name" title="${esc(i.project)} · ${esc(i.version || "Installer")}">${esc(i.project)} · ${esc(i.version || "Installer")}</span><span><a class="btn" href="/download?id=${encodeURIComponent(i.id)}" title="Download ${esc(i.name)}">Download</a> <button class="btn" data-conflict title="Copy this installer to the configured In path" onclick="copyInstaller('${esc(i.id)}')">Copy</button> <button class="btn danger" data-conflict title="Delete this installer file" onclick="deleteInstaller('${esc(i.id)}')">Delete</button></span><span class="run-date" title="${esc(i.name)}">${esc(i.name)} · ${esc(i.size)} · ${esc(dateLabel(i.modified))}</span><span></span></div>`,
+            `<div class="run installer-selection-row ${managerSelections.installers.selected.has(i.id) ? "selected" : ""}" role="option" tabindex="0" data-selection-kind="installers" data-selection-key="${esc(i.id)}" onclick="selectManagerRow(event,'installers',${esc(JSON.stringify(i.id))})" onkeydown="selectManagerRow(event,'installers',${esc(JSON.stringify(i.id))})">${selectionMarkup("installers",i)}<span class="run-name" title="${esc(i.project)} · ${esc(i.version || "Installer")}">${esc(i.project)} · ${esc(i.version || "Installer")}</span><span><a class="btn" href="/download?id=${encodeURIComponent(i.id)}" title="Download ${esc(i.name)}">Download</a> ${i.signatureAvailable ? `<a class="btn" href="/download?id=${encodeURIComponent(i.id)}&part=signature">Signature</a>` : ""} ${i.publicKeyAvailable ? `<a class="btn" href="/download?id=${encodeURIComponent(i.id)}&part=public-key">Public key</a>` : ""} <button class="btn" data-conflict title="Copy this installer to the configured In path" onclick="copyInstaller('${esc(i.id)}')">Copy</button> <button class="btn danger" data-conflict title="Delete this installer file" onclick="deleteInstaller('${esc(i.id)}')">Delete</button></span><span class="run-date" title="${esc(i.name)}">${esc(i.name)} · ${esc(i.size)} · ${i.signed ? i.notarized ? "Signed & notarized · " : "Signed · " : ""}${esc(dateLabel(i.modified))}</span><span></span></div>`,
         )
         .join("")
     : installerItems.length
       ? '<div class="empty">No installers match your search. Clear the search to see all files.</div>'
       : '<div class="empty">No installers found in the configured Out path. Choose a different folder above, or create an installer.</div>';
+  container.scrollTop = oldScroll;
 }
 async function refreshInstallers() {
   try {
@@ -628,7 +563,7 @@ function drawProgress(live) {
       )
     : 0;
   $("#progressElapsed").textContent = `Elapsed · ${formatElapsed(elapsed)}`;
-  const statuses = workflowStepStates(live, lines);
+  const statuses = workflowStepStates(live, lines, Boolean(typeof state !== "undefined" && state.signing?.configured));
   const phase = statuses.findIndex((status) =>
     ["running", "paused"].includes(status),
   );
@@ -638,6 +573,8 @@ function drawProgress(live) {
     "Checking setup",
     "Building project",
     "Creating installer",
+    "Verifying installer",
+    "Signing installer",
   ];
   $("#progressEta").textContent = live.active
     ? live.paused
@@ -1051,6 +988,10 @@ function updateProject() {
   const building = state.live?.active && state.live.profile === id;
   $("#buildSummary").innerHTML =
     `<div class="build-intro"><span class="eyebrow">Your next release</span><h2>${esc(project["Display name"])}</h2><div class="build-chips"><span>${esc(version)}</span><span>${esc(arch)}</span><span>${esc(minimum)}</span></div></div><div class="build-health"><span class="health-symbol" aria-hidden="true">${building ? "↻" : missing.length ? "!" : "✓"}</span><button class="build-readiness ${missing.length ? "missing" : "ready"}" onclick="showProjectRequirements()" title="Review the selected project's dependency requirements">${building ? "Build in progress" : missing.length ? `${missing.length} need attention` : "Ready to build"}</button><span class="small">${repos.length} repositories · ${missing.length ? "Setup required" : "Dependencies installed"}</span></div>`;
+  const signingStatus = $("#signingStatus");
+  if (signingStatus) signingStatus.textContent = state.signing?.configured ? "Configured · Step 7 enabled" : "No credentials · signing step hidden";
+  const actions = actionGroupMarkup("Build & package");
+  if ($("#actions").innerHTML !== actions) $("#actions").innerHTML = actions;
   drawWorkflowSteps(id);
   const recent = (state.runs || [])
     .filter((run) => run["Profile ID"] === id)
@@ -1076,8 +1017,9 @@ function drawWorkflowSteps(profile) {
   const runId = run?.run_id || run?.["Run ID"];
   const logs =
     live?.output || (state.logs || []).filter((row) => row["Run ID"] === runId);
-  const statuses = workflowStepStates(run, logs);
-  const labels = ["Repositories", "Dependencies", "Check", "Build", "Package"];
+  const includeSigning = Boolean(state.signing?.configured);
+  const statuses = workflowStepStates(run, logs, includeSigning);
+  const labels = ["Repositories", "Dependencies", "Check", "Build", "Package", "Verify installer", "Sign installer"];
   const words = {
     pending: "Pending",
     skipped: "Not part of this run",
@@ -1136,7 +1078,7 @@ function drawProjectManager() {
     projectSignature = JSON.stringify([project, profiles.length]);
   if (projectContainer.dataset.signature === projectSignature) return;
   projectContainer.dataset.signature = projectSignature;
-  projectContainer.innerHTML = `<article class="project-card"><div><h2>${esc(project["Display name"])}</h2><span class="small">${esc(arch)} · ${esc(platform)}</span></div><button class="version-button" data-conflict onclick="editProjectVersion()" title="Change app version">v${esc(project["App version"])}</button><div class="row-actions"><button class="readiness-badge ${project["Dependency status"] === "ready" ? "ready" : "missing"}" onclick="showProjectRequirements()" title="Project dependency requirements">${project["Dependency status"] === "ready" ? "Ready" : `${project["Missing dependencies"]?.length || 0} missing`}</button><button class="btn" data-conflict onclick="editProjectSettings()">Settings</button><button class="btn danger" data-conflict onclick="removeProjectProfile('${esc(project["Profile ID"])}')" ${profiles.length <= 1 ? "disabled" : ""}>Remove</button></div></article>`;
+  projectContainer.innerHTML = `<article class="project-card"><div><h2>${esc(project["Display name"])}</h2><span class="small">${esc(arch)} · ${esc(platform)}</span></div><button class="version-button" data-conflict onclick="editProjectVersion()" title="Change app version">v${esc(project["App version"])}</button><div class="row-actions"><button class="readiness-badge ${project["Dependency status"] === "ready" ? "ready" : "missing"}" onclick="showProjectRequirements()" title="Project dependency requirements">${project["Dependency status"] === "ready" ? "Ready" : `${project["Missing dependencies"]?.length || 0} missing`}</button><button class="btn" data-conflict onclick="editProjectSettings()">Settings</button><button class="btn" data-conflict onclick="openProjectMaterials()">Materials &amp; customization</button><button class="btn danger" data-conflict onclick="removeProjectProfile('${esc(project["Profile ID"])}')" ${profiles.length <= 1 ? "disabled" : ""}>Remove</button></div></article>`;
 }
 function drawRepositoryManager() {
   const profile = managedProfile,
@@ -1156,12 +1098,13 @@ function drawRepositoryManager() {
   $("#repositoryManagerCount").textContent =
     `${plugInCount} plug-in${plugInCount === 1 ? "" : "s"} · ${all.filter((r) => r.Group === "core").length} core`;
   if (!project) {
+    registerSelectionList("plugins", [], profile);
     $("#repositoryManagerList").innerHTML =
       '<div class="manager-empty">Choose or add a project profile first.</div>';
     return;
   }
+  registerSelectionList("plugins", rows, profile + query + filter);
   if (!rows.length) {
-    $("#pluginsPager").innerHTML = "";
     $("#repositoryManagerList").innerHTML =
       `<div class="manager-empty">${all.length ? "No repository pins match your search." : "No plug-ins or data plug-ins yet. Add one to this project."}</div>`;
     return;
@@ -1172,12 +1115,11 @@ function drawRepositoryManager() {
       query,
       filter,
       rows,
-      page: listPages.plugins?.index || 0,
-      size: fittedPageSize("plugins"),
     });
   if (container.dataset.signature === signature) return;
   container.dataset.signature = signature;
-  container.innerHTML = pageRows("plugins", rows, profile + query + filter)
+  const oldScroll = container.scrollTop;
+  container.innerHTML = rows
     .map((row) => {
       const core = row.Group === "core",
         type = core
@@ -1186,9 +1128,10 @@ function drawRepositoryManager() {
             ? "Data plug-in"
             : "Plug-in",
         args = `'${esc(profile)}','${esc(row.Order)}','${esc(row.Repository)}'`;
-      return `<article class="manager-repository"><div class="repo-main"><strong title="${esc(type)} · ${esc(row.Repository)}">${esc(row.Repository)}</strong></div><div class="manager-repo-actions"><button class="version-button repo-version" type="button" data-conflict title="Change ${esc(row.Repository)} branch, tag or commit: ${esc(row.Ref)}" onclick="editRepositoryRef(${args})">${esc(row.Ref || "Set version")}</button>${core ? '<span class="manager-pill">Core</span>' : `<button class="btn danger icon-action" data-conflict aria-label="Remove ${esc(row.Repository)}" title="Remove from this project; local files are kept" onclick="removeProjectRepository('${esc(profile)}','${esc(row.Order)}','${esc(row.Repository)}')">×</button>`}</div></article>`;
+      return `<article class="manager-repository selectable-repository ${managerSelections.plugins.selected.has(selectionKey("plugins",row)) ? "selected" : ""}" role="option" tabindex="${core ? -1 : 0}" aria-disabled="${core}" data-selection-kind="plugins" data-selection-key="${esc(selectionKey("plugins",row))}" onclick="selectManagerRow(event,'plugins',${esc(JSON.stringify(selectionKey("plugins",row)))})" onkeydown="selectManagerRow(event,'plugins',${esc(JSON.stringify(selectionKey("plugins",row)))})">${selectionMarkup("plugins",row)}<div class="repo-main"><strong title="${esc(type)} · ${esc(row.Repository)}">${esc(row.Repository)}</strong></div><div class="manager-repo-actions"><button class="version-button repo-version" type="button" data-conflict title="Change ${esc(row.Repository)} branch, tag or commit: ${esc(row.Ref)}" onclick="editRepositoryRef(${args})">${esc(row.Ref || "Set version")}</button>${core ? '<span class="manager-pill">Core</span>' : `<button class="btn danger icon-action" data-conflict aria-label="Remove ${esc(row.Repository)}" title="Remove from this project; local files are kept" onclick="removeProjectRepository('${esc(profile)}','${esc(row.Order)}','${esc(row.Repository)}')">×</button>`}</div></article>`;
     })
     .join("");
+  container.scrollTop = oldScroll;
 }
 function editRepositoryRef(profile, order, repository) {
   const row = (state.repositories || []).find(
@@ -1355,7 +1298,8 @@ function renderDependencies() {
               ? "Missing"
               : "Paused";
       const blockers = item.requiredBy || [];
-      return `<article class="dependency-row" style="--row-index:${index}"><div><div class="dependency-main"><span class="dependency-name">${esc(item.name)}</span><span class="dependency-state ${item.installed ? "ready" : ""}">${item.installed ? "Installed" : "Not installed"}</span></div><div class="dependency-details"><button data-conflict onclick="editDependencyVersion(${original})" title="Change version">${esc(item.version || "Set version")}</button><span class="type-label">${esc(kind)}</span><span class="usage-count" title="${esc((item.projects || []).map((p) => `${p.name}: ${p.version}`).join(" · ") || "No projects require this dependency")}">${(item.projects || []).length} projects</span></div></div><div class="dependency-actions"><button class="btn ${item.installed ? "danger" : "primary"}" data-conflict onclick="dependencyAction(${original},'${item.installed ? "uninstall" : "install"}')" ${item.installed && blockers.length ? `title="Review dependent libraries: ${esc(blockers.join(", "))}"` : ""}>${item.installed ? "Uninstall" : "Install"}</button><button class="btn icon-action" data-conflict onclick="manageDependency(${original})" aria-label="Settings for ${esc(item.name)}" title="Settings">⚙</button><button class="btn danger icon-action" data-conflict onclick="removeLibrary(${original})" aria-label="Remove ${esc(item.name)} from catalog" title="Remove registration">×</button></div></article>`;
+      const canUninstall = item.installed || item.present;
+      return `<article class="dependency-row" style="--row-index:${index}"><div><div class="dependency-main"><span class="dependency-name">${esc(item.name)}</span><span class="dependency-state ${item.installed ? "ready" : ""}">${item.installed ? "Installed" : item.present ? "Needs rebuild" : "Not installed"}</span></div><div class="dependency-details"><button data-conflict onclick="editDependencyVersion(${original})" title="Change version">${esc(item.version || "Set version")}</button><span class="type-label">${esc(kind)}</span><span class="usage-count" title="${esc((item.projects || []).map((p) => `${p.name}: ${p.version}`).join(" · ") || "No projects require this dependency")}">${(item.projects || []).length} projects</span></div></div><div class="dependency-actions"><button class="btn ${canUninstall ? "danger" : "primary"}" data-conflict onclick="dependencyAction(${original},'${canUninstall ? "uninstall" : "install"}')" ${item.installed && blockers.length ? `title="Review dependent libraries: ${esc(blockers.join(", "))}"` : ""}>${canUninstall ? "Uninstall" : "Install"}</button><button class="btn icon-action" data-conflict onclick="manageDependency(${original})" aria-label="Settings for ${esc(item.name)}" title="Settings">⚙</button>${canUninstall ? "" : `<button class="btn danger icon-action" data-conflict onclick="removeLibrary(${original})" aria-label="Remove ${esc(item.name)} from catalog" title="Remove registration">×</button>`}</div></article>`;
     })
     .join("");
 }
@@ -1413,17 +1357,20 @@ function newPinnedDependency(name = "", existing = null, versionOnly = false) {
       },
       {
         name: "Source folder",
+        advanced: true,
         label: "Cache folder (optional)",
         value: cacheFolder,
       },
       {
         name: "Integration",
+        advanced: true,
         label: "CMake integration",
         options: ["CPM", "FetchContent"],
         value: existing?.linkage === "FetchContent" ? "FetchContent" : "CPM",
       },
       {
         name: "CMake source variable",
+        advanced: true,
         label: "Optional CMake variable",
         value: existing?.cmake_variable || "",
       },
@@ -1447,9 +1394,9 @@ function newDependency(seed = {}) {
       },
       {
         name: "Name",
-        label: "Library name",
+        label: "Library name (filled automatically)",
         value: name,
-        required: true,
+        advanced: true,
       },
       {
         name: "Version / commit",
@@ -1467,24 +1414,28 @@ function newDependency(seed = {}) {
       },
       {
         name: "Linkage",
+        advanced: true,
         label: "Library type",
         options: ["static", "shared", "both", "header-only"],
         value: seed.Linkage || "static",
       },
       {
         name: "Build Script",
+        advanced: true,
         label: "Build script",
         value: script,
         readonly: true,
       },
       {
         name: "Enabled",
+        advanced: true,
         label: "Use in project builds",
         checkbox: true,
         value: true,
       },
       {
         name: "Artifacts JSON",
+        advanced: true,
         label: "Expected build outputs",
         value: "[]",
         multiline: true,
@@ -1492,6 +1443,7 @@ function newDependency(seed = {}) {
       },
       {
         name: "Runtime Files JSON",
+        advanced: true,
         label: "Files copied into the app",
         value: "[]",
         multiline: true,
@@ -1499,6 +1451,7 @@ function newDependency(seed = {}) {
       },
       {
         name: "Requires JSON",
+        advanced: true,
         label: "Prerequisite library names",
         value: "[]",
         multiline: true,
@@ -1506,7 +1459,8 @@ function newDependency(seed = {}) {
       },
       {
         name: "Recipe JSON",
-        label: "Optional advanced build recipe",
+        advanced: true,
+        label: "Custom CMake recipe",
         value: "{}",
         multiline: true,
         wide: true,
@@ -1526,6 +1480,7 @@ async function dependencyAction(index, operation) {
       ? (others.length ? `${item.name} needs ${others.join(", ")}. Install these prerequisites first, then ${item.name}?` : `Install ${item.name}?`)
       : (others.length ? `${others.join(", ")} depend on ${item.name}. Uninstall them first, then ${item.name}?` : `Uninstall ${item.name}?`);
     const impact = operation === "uninstall" && plan.projects.length ? `\n\nProjects needing dependency preparation afterwards: ${plan.projects.join(", ")}.` : "";
+    if (operation === "uninstall") plan.notes = [...(plan.notes || []), "Installed files will be deleted. Download and build caches are kept for reinstalling."];
     if (!confirm(prompt + "\n\nOrder: " + plan.order.join(" → ") + impact + (plan.notes?.length ? "\n\n" + plan.notes.join("\n") : ""))) return;
     await api("/api/run", {method: "POST", body: JSON.stringify({action: `${operation}-dependency`, profile: "workspace", name: item.name, kind: item.kind, jobs: buildJobs(), plan: plan.order})});
     message(`${operation === "install" ? "Installing" : "Uninstalling"} ${item.name}`, "running");
@@ -1627,6 +1582,7 @@ function editDependencyVersion(index) {
 }
 async function removeLibrary(index) {
   const item = dependencyState.items[index];
+  if (!item || item.installed || item.present) return message("Uninstall this dependency before removing its registration.", "warning");
   try {
     await confirmedDelete(
       item.kind === "pin" ? "dependency-pin" : "dependency",
@@ -1989,7 +1945,6 @@ function showView(view) {
   document.querySelector(".workspace-scroll").scrollTop = 0;
   document.querySelector(".app-layout").scrollTop = 0;
   document.body.dataset.buildSection = buildSection;
-  fitVisibleLists();
   localStorage.setItem("workspaceView", view);
   if (view === "dependencies" && !dependencyLoaded) refreshDependencies();
   if (view === "activity") {
@@ -2150,6 +2105,7 @@ function dialog(title, fields, kind = "") {
       "dependency-recipe": "Save changes",
       "dependency-version": "Save version",
     }[dialogKind] || "Save";
+  $("#form").className = "form";
   $("#form").innerHTML = fields
     .map((f) => {
       if (f.hidden)
@@ -2225,6 +2181,37 @@ function dialog(title, fields, kind = "") {
         .match(/github\.com[/:][^/]+\/([^/#?]+)/);
       if (match && !nameInput.dataset.manual)
         nameInput.value = match[1].replace(/\.git$/, "");
+    });
+  }
+  const advanced = fields.filter((field) => field.advanced).map((field) => {
+    let container = $("#form").querySelector(`[name="${CSS.escape(field.name)}"]`)?.closest(".field");
+    while (container?.parentElement !== $("#form") && container?.parentElement?.closest(".field")) container = container.parentElement.closest(".field");
+    return container;
+  });
+  if (advanced.some(Boolean)) {
+    const details = document.createElement("details");
+    details.className = "field wide";
+    details.innerHTML = '<summary>Advanced settings · automatic defaults</summary><div class="form advanced-fields"></div>';
+    const contents = details.querySelector(".advanced-fields");
+    for (const field of advanced) if (field) contents.append(field);
+    $("#form").append(details);
+  }
+  if (["dependency", "dependency-pin"].includes(dialogKind) && sourceInput) {
+    let suggestionTimer;
+    sourceInput.addEventListener("input", () => {
+      clearTimeout(suggestionTimer);
+      suggestionTimer = setTimeout(async () => {
+        const url = sourceInput.value.trim(), input = $("#form").querySelector("#refInput"), status = $("#githubRefStatus");
+        if (!/^https:\/\/github\.com\/[^/]+\/[^/]+/.test(url) || !input || input.value) return;
+        try {
+          const refs = await api("/api/github-refs?url=" + encodeURIComponent(url));
+          if (!$("#form").contains(sourceInput) || input.value || sourceInput.value.trim() !== url) return;
+          const tags = (refs.tags || []).filter((tag) => /^v?\d+\.\d+(?:\.\d+)?$/.test(tag.name)).sort((a,b) => b.name.localeCompare(a.name, undefined, {numeric:true}));
+          const branch = (refs.branches || []).find((branch) => ["main", "master"].includes(branch.name)) || refs.branches?.[0];
+          const suggested = tags[0]?.name || refs.tags?.[0]?.name || branch?.sha || branch?.name;
+          if (suggested) { input.value = suggested; status.hidden = false; status.textContent = "Suggested version: " + suggested + ". You can change it."; }
+        } catch { if (status) { status.hidden = false; status.textContent = "Enter a tag or commit when version suggestions are unavailable."; } }
+      }, 650);
     });
   }
   $("#dialog").showModal();
@@ -2361,6 +2348,7 @@ document.addEventListener("input", (event) => {
 });
 function closeDialog() {
   if (formSaving) return;
+  if (dialogKind === "signing") signingDraft = null;
   $("#dialog").close();
 }
 function projectTemplateOptions() {
@@ -2618,6 +2606,8 @@ function editProjectSettings() {
 }
 async function saveEntry(event) {
   event.preventDefault();
+  if (dialogKind === "signing") return saveSigningSettings(event);
+  if (dialogKind === "materials") return saveProjectMaterial(event);
   if (formSaving || !$("#form").reportValidity()) return;
   const values = Object.fromEntries(new FormData($("#form")).entries());
   schema
