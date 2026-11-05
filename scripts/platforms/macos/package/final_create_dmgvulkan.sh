@@ -80,17 +80,22 @@ fi
 echo "ℹ️ Using Qt at: $QT_DIR (CMake dir: $QT_CMAKE_DIR)"
 
 # Prefer a versioned advanced docking dylib from the shared library store.
+# Find the actual QADS dylib, including versioned builds such as 5.0.0.
 ADVANCED_DOCKING_LIB=""
-for f in "$LIBRARIES_ROOT"/qads/libqtadvanceddocking-qt6.*.dylib; do
-    # shell glob will expand to pattern itself if no match; check file exists
-    if [ -f "$f" ]; then
+for f in "$LIBRARIES_ROOT"/qads/libqtadvanceddocking*.dylib; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
         ADVANCED_DOCKING_LIB="$f"
         break
     fi
 done
-# Fallback to unversioned name
+# The installed CMake library may live in the install tree rather than qads/.
 if [ -z "$ADVANCED_DOCKING_LIB" ]; then
-    ADVANCED_DOCKING_LIB="$LIBRARIES_ROOT/qads/libqtadvanceddocking-qt6.dylib"
+    for f in "$INSTALL_DIR"/lib/libqtadvanceddocking*.dylib "$INSTALL_DIR"/Release/lib/libqtadvanceddocking*.dylib "$INSTALL_COPY_DIR"/lib/libqtadvanceddocking*.dylib "$INSTALL_COPY_DIR"/Release/lib/libqtadvanceddocking*.dylib; do
+        if [ -f "$f" ] && [ ! -L "$f" ]; then
+            ADVANCED_DOCKING_LIB="$f"
+            break
+        fi
+    done
 fi
 
 VULKAN_SDK_DIR="${VULKAN_SDK_DIR:-${VULKAN_SDK:-$HOME/VulkanSDK/${VULKAN_SDK_VERSION:-1.4.350.0}/macOS}}"
@@ -186,6 +191,7 @@ ALLOWED_FRAMEWORK_LIBS=( \
     libqtadvanceddocking.5.dylib \
     libqtadvanceddocking-qt6.dylib \
     libqtadvanceddocking.5.1.1.dylib \
+    libqtadvanceddocking.5.0.0.dylib \
     libvulkan.1.4.350.dylib \
     libvulkan.1.dylib \
     libvulkan.dylib \
@@ -558,6 +564,53 @@ replace_staged_app_icon() {
 }
 
 
+# Preserve the real QADS filename and make only compatibility aliases symlinks.
+# Never rename the actual binary or change its install ID through a symlink.
+ensure_qads_symlinks() {
+    local fw="$1" source="" candidate real_name alias
+    local aliases=(libqtadvanceddocking-qt6.dylib libqtadvanceddocking.5.dylib libqtadvanceddocking.5.1.1.dylib libqtadvanceddocking.5.0.0.dylib)
+
+    # Prefer a real file already staged in Frameworks.
+    for candidate in "$fw"/libqtadvanceddocking*.dylib; do
+        if [ -f "$candidate" ] && [ ! -L "$candidate" ]; then
+            source="$candidate"
+            break
+        fi
+    done
+    # Otherwise take the actual installed version, not a guessed -qt6 path.
+    if [ -z "$source" ] && [ -n "$ADVANCED_DOCKING_LIB" ] && [ -f "$ADVANCED_DOCKING_LIB" ]; then
+        source="$ADVANCED_DOCKING_LIB"
+    fi
+    if [ -z "$source" ]; then
+        echo "❌ Qt Advanced Docking binary not found (checked Frameworks and installed QADS library)." >&2
+        return 1
+    fi
+    real_name="$(basename "$source")"
+    if [ "$(dirname "$source")" != "$fw" ]; then
+        cp -f "$source" "$fw/$real_name" || return 1
+    fi
+    # Remove redundant physical copies only if byte-identical to the chosen file.
+    # Different binaries must never be silently replaced by symlinks.
+    for candidate in "$fw"/libqtadvanceddocking*.dylib; do
+        [ "$candidate" = "$fw/$real_name" ] && continue
+        [ -L "$candidate" ] && continue
+        [ -f "$candidate" ] || continue
+        if cmp -s "$candidate" "$fw/$real_name"; then
+            rm -f "$candidate" || return 1
+        else
+            echo "❌ Distinct QADS binaries found: $real_name and $(basename "$candidate")." >&2
+            return 1
+        fi
+    done
+    # Keep the original Mach-O install ID. The aliases satisfy existing load names.
+    for alias in "${aliases[@]}"; do
+        [ "$alias" = "$real_name" ] && continue
+        rm -f "$fw/$alias" || return 1
+        ln -s "$real_name" "$fw/$alias" || return 1
+    done
+    echo "✅ Qt Advanced Docking: $real_name with relative symlink aliases."
+}
+
 # --- Core Functions ---
 
 prepare_and_package_app() {
@@ -640,29 +693,10 @@ prepare_and_package_app() {
     # links the versioned Advanced Docking Framework soname. Recreate the
     # required aliases after Qt deployment so the shipped app resolves the exact
     # load command recorded in its Mach-O binary.
-    local qads_runtime_source=""
-    for qads_candidate in \
-        "$app_frameworks/libqtadvanceddocking-qt6.dylib" \
-        "$app_frameworks/libqtadvanceddocking.5.1.1.dylib" \
-        "$app_frameworks/libqtadvanceddocking.5.dylib" \
-        "$ADVANCED_DOCKING_LIB"; do
-        if [ -f "$qads_candidate" ]; then
-            qads_runtime_source="$qads_candidate"
-            break
-        fi
-    done
-    if [ -z "$qads_runtime_source" ]; then
-        echo "❌ Qt Advanced Docking library is missing from the staged app."
+    ensure_qads_symlinks "$app_frameworks" || {
+        echo "❌ Could not restore Qt Advanced Docking runtime aliases." >&2
         exit 1
-    fi
-    for qads_alias in libqtadvanceddocking-qt6.dylib libqtadvanceddocking.5.dylib libqtadvanceddocking.5.1.1.dylib; do
-        qads_target="$app_frameworks/$qads_alias"
-        if [ "$qads_runtime_source" != "$qads_target" ]; then
-            cp -f "$qads_runtime_source" "$qads_target"
-        fi
-        install_name_tool -id "@rpath/$qads_alias" "$qads_target"
-    done
-    echo "✅ Restored Qt Advanced Docking runtime aliases required by the app executable."
+    }
     # Dynamic verification of Qt frameworks actually referenced
     verify_qt_frameworks_present "$app_path"
 
@@ -983,25 +1017,8 @@ inject_additional_libraries() { # target_frameworks_dir
         [ -e "$target/libvulkan.1.dylib" ] || ln -sf libvulkan.1.4.350.dylib "$target/libvulkan.1.dylib" || true
         [ -e "$target/libvulkan.dylib" ] || ln -sf libvulkan.1.dylib "$target/libvulkan.dylib" || true
     fi
-    # Ensure all expected advanced docking aliases are present.
-    # Some binaries link against the major-soname form (.4) while others use
-    # the qt6 or fully versioned filename; keep all three to avoid dyld misses.
-    local qads_src=""
-    for cand in \
-        "$target/libqtadvanceddocking-qt6.dylib" \
-        "$target/libqtadvanceddocking.5.1.1.dylib" \
-        "$target/$(basename "$ADVANCED_DOCKING_LIB")"; do
-        if [ -f "$cand" ]; then
-            qads_src="$cand"
-            break
-        fi
-    done
-    if [ -n "$qads_src" ]; then
-        for alias in libqtadvanceddocking-qt6.dylib libqtadvanceddocking.5.1.1.dylib libqtadvanceddocking.5.dylib; do
-            [ "$qads_src" = "$target/$alias" ] || cp -f "$qads_src" "$target/$alias" 2>/dev/null || true
-            [ -f "$target/$alias" ] && install_name_tool -id "@rpath/$alias" "$target/$alias" 2>/dev/null || true
-        done
-    fi
+    # Normalize Qt Advanced Docking to one physical binary and relative aliases.
+    ensure_qads_symlinks "$target" || return 1
     # libiconv is provided by macOS. Do not bundle unrelated libraries from
     # Conda or Homebrew; the managed CUPS binary links /usr/lib/libiconv.2.dylib.
 
@@ -1013,14 +1030,20 @@ inject_additional_libraries() { # target_frameworks_dir
     for path in "$target"/*.dylib; do
         [ -f "$path" ] || continue
         local name="$(basename "$path")"
+        # Symlink aliases share the same Mach-O file. Never rewrite their install ID.
+        [ -L "$path" ] && continue
+        [[ "$name" == libqtadvanceddocking* ]] && continue
         install_name_tool -id "@rpath/$name" "$path" 2>/dev/null || true
         verify_library "$path" || { echo "❌ Verification failed for $name"; exit 1; }
     done
+    ensure_qads_symlinks "$target" || return 1
 }
 
 # Helper: test whether a basename is in ALLOWED_FRAMEWORK_LIBS
 is_allowed_framework_lib() {
     local name="$1"; local a
+    # QADS uses version-specific dylib filenames; keep the real binary.
+    case "$name" in libqtadvanceddocking*.dylib) return 0 ;; esac
     # Allow exact whitelist matches
     for a in "${ALLOWED_FRAMEWORK_LIBS[@]}"; do
         [ "$a" = "$name" ] && return 0
@@ -1153,7 +1176,7 @@ validate_framework_libs() { # app_bundle
                 # Handled by family-level checks below so aliases are optional.
                 continue
                 ;;
-            libqtadvanceddocking-qt6.dylib|libqtadvanceddocking.5.dylib|libqtadvanceddocking.5.1.1.dylib)
+            libqtadvanceddocking-qt6.dylib|libqtadvanceddocking.5.dylib|libqtadvanceddocking.5.1.1.dylib|libqtadvanceddocking.5.0.0.dylib)
                 # Validate this library family together below. The main app may
                 # reference different names depending on the core release.
                 continue
@@ -1281,120 +1304,94 @@ sign_app_bundle() {
 # Create DMG from staged volume directory
 
 create_dmg() {
-    echo "📦 Creating DMG with dmgbuild (nested folder at root)..."
+    echo "📦 Creating DMG with create-dmg (nested folder at root)..."
 
     local volume_dir="$INSTALL_DMG_TEMP_DIR/$VOLUME_NAME"
-    [ -d "$volume_dir/$VOLUME_NAME" ] || {
-        echo "❌ Nested folder missing: $volume_dir/$VOLUME_NAME"
+    if [ ! -d "$volume_dir/$VOLUME_NAME" ]; then
+        echo "❌ Nested folder missing: $volume_dir/$VOLUME_NAME" >&2
         return 1
-    }
-
-    if ! "$MANIVAULT_PYTHON" -c "import dmgbuild" >/dev/null 2>&1; then
-        echo "❌ dmgbuild is missing from the selected project runtime." >&2
-        echo "   Reopen Start.command to prepare the project runtime, then retry." >&2
+    fi
+    if [ ! -L "$volume_dir/Applications" ]; then
+        echo "❌ Expected Applications symlink missing: $volume_dir/Applications" >&2
+        return 1
+    fi
+    if ! command -v create-dmg >/dev/null 2>&1; then
+        echo "❌ create-dmg is not installed. Install with: brew install create-dmg" >&2
         return 1
     fi
 
     local profile_suffix="${PROFILE_NAME:-project}"
     FINAL_DMG_PATH="${SIGNING_OUTPUT_FILE:-$OUTPUT_DIR/${VOLUME_NAME}_${profile_suffix}_v${APP_VERSION}_$(date +'%Y%m%d_%H%M%S').dmg}"
+    mkdir -p "$(dirname "$FINAL_DMG_PATH")" || return 1
+    if [ -e "$FINAL_DMG_PATH" ]; then
+        echo "❌ Output already exists, refusing to overwrite: $FINAL_DMG_PATH" >&2
+        return 1
+    fi
 
-    local temp_root settings bg_value="None" bg_ext
+    # Build in a separate directory so an interrupted run cannot leave a
+    # partially written DMG at FINAL_DMG_PATH.
+    local temp_root temp_dmg
     temp_root=$(mktemp -d "${TMPDIR:-/tmp}/mvdmg.XXXXXX") || {
-        echo "❌ Could not create temporary directory."
+        echo "❌ Could not create temporary directory." >&2
         return 1
     }
     ACTIVE_DMG_TEMP_DIR="$temp_root"
-    settings="$temp_root/dmgbuild_settings.py"
+    temp_dmg="$temp_root/$(basename "$FINAL_DMG_PATH")"
 
-    # ---------------------------------------------------------
-    # 1. Background image (copied into temp dir, keeps its extension)
-    # ---------------------------------------------------------
-    DMG_BACKGROUND_STATUS="disabled"
-    if [ "$ENABLE_DMG_BACKGROUND" = "true" ]; then
-        if [ -f "$DMG_BACKGROUND_IMAGE" ]; then
-            bg_ext="${DMG_BACKGROUND_IMAGE##*.}"
-            cp -f "$DMG_BACKGROUND_IMAGE" "$temp_root/background.$bg_ext"
-            bg_value="\"$temp_root/background.$bg_ext\""
-            DMG_BACKGROUND_STATUS="applied"
-            echo "🖼️ Background image: $DMG_BACKGROUND_IMAGE"
-        else
-            DMG_BACKGROUND_STATUS="image-missing"
-            echo "⚠️ Background image not found: $DMG_BACKGROUND_IMAGE"
-        fi
-    fi
-
-    # ---------------------------------------------------------
-    # 2. Icon positions (window points)
-    # ---------------------------------------------------------
     local left_x=$((DMG_ICON_MARGIN + 80))
     local right_x=$((DMG_WIDTH - DMG_ICON_SIZE - DMG_ICON_MARGIN))
     local center_y=$(((DMG_HEIGHT / 2) - 20))
 
-    # ---------------------------------------------------------
-    # 3. Write dmgbuild settings
-    # ---------------------------------------------------------
-    cat > "$settings" <<EOF
-format = "UDZO"
-filesystem = "HFS+"
-volume_name = "$VOLUME_NAME"
+    local dmg_args=(
+        --volname "$VOLUME_NAME"
+        --format "$DMG_FORMAT"
+        --filesystem HFS+
+        --window-pos 100 100
+        --window-size "$DMG_WIDTH" "$DMG_HEIGHT"
+        --icon-size "$DMG_ICON_SIZE"
+        --icon "$VOLUME_NAME" "$left_x" "$center_y"
+        --icon Applications "$right_x" "$center_y"
+    )
 
-files = ["$volume_dir/$VOLUME_NAME"]
-symlinks = {"Applications": "/Applications"}
+    # Applications already exists in the staged contents. Do not use
+    # --app-drop-link here, as that would create a duplicate shortcut.
+    DMG_BACKGROUND_STATUS="disabled"
+    if [ "$ENABLE_DMG_BACKGROUND" = "true" ]; then
+        if [ -n "${DMG_BACKGROUND_IMAGE:-}" ] && [ -f "$DMG_BACKGROUND_IMAGE" ]; then
+            dmg_args+=(--background "$DMG_BACKGROUND_IMAGE")
+            DMG_BACKGROUND_STATUS="applied"
+            echo "🖼️ Background image: $DMG_BACKGROUND_IMAGE"
+        else
+            DMG_BACKGROUND_STATUS="image-missing"
+            echo "⚠️ Background image not found: ${DMG_BACKGROUND_IMAGE:-<unset>}"
+        fi
+    fi
 
-background = $bg_value
-
-show_status_bar = False
-show_tab_view = False
-show_toolbar = False
-show_pathbar = False
-show_sidebar = False
-
-window_rect = ((100, 100), ($DMG_WIDTH, $DMG_HEIGHT))
-default_view = "icon-view"
-show_icon_preview = False
-include_icon_view_settings = True
-include_list_view_settings = False
-arrange_by = None
-grid_offset = (0, 0)
-grid_spacing = 100
-scroll_position = (0, 0)
-label_pos = "bottom"
-text_size = 12
-icon_size = $DMG_ICON_SIZE
-
-icon_locations = {
-    "$VOLUME_NAME": ($left_x, $center_y),
-    "Applications": ($right_x, $center_y),
-}
-EOF
-
-    # ---------------------------------------------------------
-    # 4. Build the DMG (no Finder, no mounting by hand)
-    # ---------------------------------------------------------
-    echo "💿 Building DMG with dmgbuild..."
-    if ! "$MANIVAULT_PYTHON" -m dmgbuild -s "$settings" "$VOLUME_NAME" "$FINAL_DMG_PATH"; then
-        echo "❌ dmgbuild failed."
-        rm -f "$FINAL_DMG_PATH"
+    echo "💿 Building DMG with create-dmg..."
+    if ! create-dmg "${dmg_args[@]}" "$temp_dmg" "$volume_dir"; then
+        echo "❌ create-dmg failed." >&2
         rm -rf "$temp_root"
         ACTIVE_DMG_TEMP_DIR=""
         return 1
     fi
 
-    # ---------------------------------------------------------
-    # 5. Verify
-    # ---------------------------------------------------------
-    if [ ! -s "$FINAL_DMG_PATH" ] || ! hdiutil verify "$FINAL_DMG_PATH" >/dev/null; then
-        echo "❌ DMG creation or verification failed."
-        rm -f "$FINAL_DMG_PATH"
+    if [ ! -s "$temp_dmg" ] || ! hdiutil verify "$temp_dmg" >/dev/null; then
+        echo "❌ DMG creation or verification failed." >&2
         rm -rf "$temp_root"
         ACTIVE_DMG_TEMP_DIR=""
         return 1
     fi
     echo "✅ DMG integrity verified."
 
-    # ---------------------------------------------------------
-    # 6. Post-build validation (unchanged from original)
-    # ---------------------------------------------------------
+    # Avoid overwriting an existing output if another process created it.
+    if [ -e "$FINAL_DMG_PATH" ] || ! mv -n "$temp_dmg" "$FINAL_DMG_PATH" || [ ! -s "$FINAL_DMG_PATH" ]; then
+        echo "❌ Could not move verified DMG to: $FINAL_DMG_PATH" >&2
+        rm -rf "$temp_root"
+        ACTIVE_DMG_TEMP_DIR=""
+        return 1
+    fi
+
+    # Post-build validation retained from the original function.
     local staged_app_path="$INSTALL_DMG_TEMP_DIR/$VOLUME_NAME/$VOLUME_NAME/$VOLUME_NAME.app"
     if [ "${MANIVAULT_SIGNING_FINALIZE:-0}" != 1 ] && [ -d "$staged_app_path" ]; then
         echo "🔍 Post-package validation (framework libs + RPATH hygiene)"

@@ -98,7 +98,7 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": null
+      "Core source directory": ""
     },
     {
       "Profile ID": "cytosplore-patchseq-master",
@@ -123,7 +123,7 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": null
+      "Core source directory": ""
     },
     {
       "Profile ID": "cytosplore-viewer-500",
@@ -148,7 +148,7 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": null
+      "Core source directory": ""
     },
     {
       "Profile ID": "manivault-151",
@@ -173,7 +173,7 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": null
+      "Core source directory": ""
     },
     {
       "Profile ID": "manivault-master",
@@ -198,7 +198,7 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": null
+      "Core source directory": ""
     },
     {
       "Profile ID": "cytosploreviewerlazytest",
