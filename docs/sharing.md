@@ -30,14 +30,13 @@ Authenticate with your own Git credential manager, GitHub CLI login, or SSH agen
 
 ## Start a new repository without old Git history
 
-After committing the source changes you intend to share, create a source-only ZIP:
+Add the source files you intend to share to Git, then create the filtered source ZIP. The export uses the current contents of tracked files:
 
 ```sh
-python scripts/common/repository/audit.py
-git archive --format=zip --output=../installer-source.zip HEAD
+python -m scripts.common.repository.export_source
 ```
 
-Extract that ZIP into the new project folder. It contains committed source and project materials, including hidden configuration such as `.gitignore` and `.manivault-root`. It excludes `.git`, old history, ignored downloads, environments, local settings, logs, and Git credentials. A normal folder copy does not provide these exclusions.
+Extract `builds/share/installer-source.zip` into the new project folder. It includes source, project materials, `.gitignore`, and `.manivault-root`. It excludes `.git`, `.github` (including workflows), old history, credentials, signing keys, downloads, environments, local settings, and activity logs. Text files are checked for credential patterns and shared configuration is checked for absolute paths before the ZIP is written. A normal folder copy or `git archive` includes tracked `.github` files and does not provide these filters. Changing the application source URL alone does not sanitize a folder copy.
 
 Create the destination repository, then run these commands inside the extracted folder:
 
@@ -69,7 +68,7 @@ Keep shared file and folder paths relative to the checkout, with forward slashes
 
 Normal local operation and the included workflows do not require personal tokens saved in this repository. GitHub repository/organization secrets, account credentials, SSH keys, and Keychain/Credential Manager entries are external to Git; cloning or using `git archive` does not transfer them. This cleanup does not delete credentials from your account or computer.
 
-The workflows use the repository being checked out automatically and request `contents: read`. They do not embed a particular installer owner/name or reference user-configured repository secrets. Enable Actions in the destination repository if its policy requires it. Private application repositories require the recipient's own authorized Git access; such credentials are not included in the source bundle.
+The workflows use the repository being checked out automatically and request `contents: read`. They do not embed a particular installer owner/name or reference user-configured repository secrets. The filtered export deliberately omits `.github`; add reviewed workflows separately in the destination repository if you want Actions. Private application repositories require the recipient's own authorized Git access; such credentials are not included in the source bundle.
 
 Run the source audit before sharing:
 

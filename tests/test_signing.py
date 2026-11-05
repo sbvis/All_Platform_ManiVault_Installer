@@ -2,6 +2,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import secrets
 from pathlib import Path
 import subprocess
 import tempfile
@@ -33,7 +34,7 @@ class SigningTests(unittest.TestCase):
     def test_credentials_encrypted_outside_repository_and_deleted_from_vault(self):
         store = self.store('macos')
         self.assertFalse(store.configured)
-        secret = 'fixture-apple-app-password'
+        secret = secrets.token_urlsafe(24)
         result = save_settings(store, {'values': {'certificate_mode': 'system', 'identity': 'Developer ID Application: Fixture (ABCDEFGHIJ)',
             'notary_mode': 'apple-id', 'apple_id': 'fixture@example.invalid', 'team_id': 'ABCDEFGHIJ', 'apple_password': secret}})
         self.assertTrue(result['configured'])
@@ -74,7 +75,7 @@ class SigningTests(unittest.TestCase):
         self.assertFalse(store.configured)
 
     def test_signing_tool_errors_redact_passwords(self):
-        secret = 'fixture-signing-password'
+        secret = secrets.token_urlsafe(24)
         runner = SigningRunner({'certificate_password': secret})
         result = subprocess.CompletedProcess(['tool'], 1, stdout='', stderr='invalid password ' + secret)
         with patch('scripts.common.signing.runner.subprocess.run', return_value=result), contextlib.redirect_stdout(io.StringIO()):
