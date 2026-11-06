@@ -637,7 +637,7 @@ mkdir -p "$INSTALL_BASE" "$PLUGINS_DIR"
 # ColorData is required (referenced by ManiVaultTargets.cmake) but was missing here, causing
 # a configure failure for dependent data/plugin projects due to missing libColorData.dylib.
 # Add ColorData explicitly so an --plugins all build ensures the .dylib exists in Plugins.
-PLUGINS="SparseH5DataAccessPlugin MEView SubsetFromSelectionPlugin UMAP-Plugin SunburstClusterPlugin DifferentialExpressionPlugin DimensionPlot GeneSurfer GradientSurferPlugin GradientSurferTransformationPlugin LinePlotViewPlugin PcaPlugin ProjectAveragesPlugin RefinePlugin Scatterplot ProjectionExplorer ATACControllerPlugin ChartLegendViewPlugin ClusterDifferentialExpressionPlugin SimianViewerPairExpCompPlugin SimianViewerMultExpCompPlugin SimianViewerPlugin XSCPhyTVuPlugin XSCLoaderPlugin XSCClusterRankPlugin XSCGeneDetectPlugin"
+PLUGINS="SparseH5DataAccessPlugin MEView SubsetFromSelectionPlugin UMAP-Plugin SunburstClusterPlugin DifferentialExpressionPlugin DimensionPlot GeneSurfer GradientSurferPlugin GradientSurferTransformationPlugin LinePlotViewPlugin PcaPlugin ProjectAveragesPlugin RefinePlugin Scatterplot FeatureExplorer ATACControllerPlugin ChartLegendViewPlugin ClusterDifferentialExpressionPlugin SimianViewerPairExpCompPlugin SimianViewerMultExpCompPlugin SimianViewerPlugin XSCPhyTVuPlugin XSCLoaderPlugin XSCClusterRankPlugin XSCGeneDetectPlugin"
 
 PLUGIN_PATH="$PLUGINS_DIR"
 

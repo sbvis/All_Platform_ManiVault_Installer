@@ -625,9 +625,9 @@
       "Profile ID": "cytosplore-viewer-500",
       "Order": 24,
       "Group": "plugin",
-      "Repository": "ProjectionExplorer",
+      "Repository": "FeatureExplorer",
       "Ref": "release/core_bican_bg/bican_bg",
-      "Clone URL": "https://github.com/ManiVaultStudio/ProjectionExplorer.git",
+      "Clone URL": "https://github.com/ManiVaultStudio/FeatureExplorer.git",
       "Enabled": true
     },
     {
@@ -1363,9 +1363,9 @@
       "Profile ID": "cytosplore-viewer-2026",
       "Order": 24,
       "Group": "plugin",
-      "Repository": "ProjectionExplorer",
+      "Repository": "FeatureExplorer",
       "Ref": "release/core_bican_bg/bican_bg",
-      "Clone URL": "https://github.com/ManiVaultStudio/ProjectionExplorer.git",
+      "Clone URL": "https://github.com/ManiVaultStudio/FeatureExplorer.git",
       "Enabled": true
     },
     {
