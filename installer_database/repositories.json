@@ -1574,6 +1574,15 @@
       "Ref": "feature/lazy-pointdata",
       "Clone URL": "https://github.com/ManiVaultStudio/XSCGeneDetectPlugin.git",
       "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewerlazytest",
+      "Order": 35,
+      "Group": "plugin",
+      "Repository": "EvoViewerSetupPlugin",
+      "Ref": "master",
+      "Clone URL": "https://github.com/ManiVaultStudio/EvoViewerSetupPlugin.git",
+      "Enabled": true
     }
   ]
 }

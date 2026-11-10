@@ -204,7 +204,7 @@
       "Profile ID": "cytosploreviewerlazytest",
       "Display name": "CytosploreViewerLazyTest",
       "App bundle": "ManiVault Studio.app",
-      "App version": "2027.0.0",
+      "App version": "2026.1.0",
       "Build type": "Release",
       "Core ref": "feature/lazy-pointdata",
       "Architectures": "x86_64;arm64",
