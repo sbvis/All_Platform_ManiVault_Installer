@@ -275,8 +275,7 @@
           "PublicActionID": "",
           "SortIndex": -1,
           "Stretch": -1,
-          "Value": [
-            "https://allen-hmba-releases.s3.us-west-2.amazonaws.com/cytosplore/Release/BasalGanglia_PublicationPackage/projects.json"
+          "Value": [""
           ]
         },
         "PublicActionID": "",
