@@ -1,7 +1,7 @@
 {
   "projects": [
     {
-      "title": "Evo Viewer 2026",
+      "title": "Evo Viewer 2026.1.0",
       "uuid": "f58cede3-9417-4560-91b2-e66dccaad8e5",
       "group": "Cytosplore EvoViewer Tiled Storage Full Dataset",
       "startup": true,
