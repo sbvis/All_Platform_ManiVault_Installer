@@ -1477,7 +1477,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 1,
       "Group": "core",
       "Repository": "core",
@@ -1486,7 +1486,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 2,
       "Group": "data_plugin",
       "Repository": "XSCTreeData",
@@ -1495,7 +1495,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 3,
       "Group": "data_plugin",
       "Repository": "XSCTreeMetaData",
@@ -1504,7 +1504,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 7,
       "Group": "plugin",
       "Repository": "HDF5Loader",
@@ -1513,7 +1513,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 15,
       "Group": "plugin",
       "Repository": "ExtCsvLoader",
@@ -1522,7 +1522,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 23,
       "Group": "plugin",
       "Repository": "Scatterplot",
@@ -1531,7 +1531,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 26,
       "Group": "plugin",
       "Repository": "ChartLegendViewPlugin",
@@ -1540,7 +1540,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 31,
       "Group": "plugin",
       "Repository": "XSCPhyTVuPlugin",
@@ -1549,7 +1549,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 32,
       "Group": "plugin",
       "Repository": "XSCLoaderPlugin",
@@ -1558,7 +1558,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 33,
       "Group": "plugin",
       "Repository": "XSCClusterRankPlugin",
@@ -1567,7 +1567,7 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 34,
       "Group": "plugin",
       "Repository": "XSCGeneDetectPlugin",
@@ -1576,12 +1576,21 @@
       "Enabled": true
     },
     {
-      "Profile ID": "cytosploreviewerlazytest",
+      "Profile ID": "cytosploreviewertiled",
       "Order": 35,
       "Group": "plugin",
       "Repository": "EvoViewerSetupPlugin",
       "Ref": "master",
       "Clone URL": "https://github.com/ManiVaultStudio/EvoViewerSetupPlugin.git",
+      "Enabled": true
+    },
+    {
+      "Profile ID": "cytosploreviewertiled",
+      "Order": 36,
+      "Group": "plugin",
+      "Repository": "ChatAssistantPlugin",
+      "Ref": "master",
+      "Clone URL": "https://github.com/ManiVaultStudio/ChatAssistantPlugin.git",
       "Enabled": true
     }
   ]
