@@ -1583,15 +1583,6 @@
       "Ref": "master",
       "Clone URL": "https://github.com/ManiVaultStudio/EvoViewerSetupPlugin.git",
       "Enabled": true
-    },
-    {
-      "Profile ID": "CytosploreEvoViewer2",
-      "Order": 36,
-      "Group": "plugin",
-      "Repository": "ChatAssistantPlugin",
-      "Ref": "master",
-      "Clone URL": "https://github.com/ManiVaultStudio/ChatAssistantPlugin.git",
-      "Enabled": true
     }
   ]
 }
