@@ -1526,7 +1526,7 @@
       "Order": 23,
       "Group": "plugin",
       "Repository": "Scatterplot",
-      "Ref": "master",
+      "Ref": "feature/lazy-pointdata",
       "Clone URL": "https://github.com/ManiVaultStudio/Scatterplot.git",
       "Enabled": true
     },
