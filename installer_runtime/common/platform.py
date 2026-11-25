@@ -9,7 +9,9 @@ import subprocess
 def host(system: str | None = None) -> str:
     name = system or platform.system()
     try:
-        return {'Darwin': 'macos', 'Windows': 'windows', 'Linux': 'linux'}[name]
+        return {'Darwin': 'macos', 'macOS': 'macos', 'macos': 'macos',
+                'Windows': 'windows', 'windows': 'windows', 'Linux': 'linux',
+                'linux': 'linux'}[name]
     except KeyError:
         raise ValueError(f'Unsupported operating system: {name}') from None
 

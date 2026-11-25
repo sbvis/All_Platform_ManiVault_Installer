@@ -45,6 +45,8 @@ def verify_installer(path: Path, system: str):
         if system == 'linux' and magic != b'\x7fELF':
             raise RuntimeError('The AppImage is not a valid Linux executable.')
     print('Installer integrity verified: ' + path.name, flush=True)
+    if system == 'macos':
+        print('Mac distribution signing and notarization are optional; ad-hoc signed installers can run locally.', flush=True)
 
 
 def sign_generated(artifact: Path, env_file: Path, root: Path = ROOT, store=None):
