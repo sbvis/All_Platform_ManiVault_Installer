@@ -618,91 +618,91 @@
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "openmp",
       "Kind": "recipe",
       "Version": "21.1.2",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "lz4",
       "Kind": "recipe",
       "Version": "1.9.4",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "flann",
       "Kind": "recipe",
       "Version": "1.9.2 (c50f296b0b27e14667d272b37acc63f949b305c4)",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "hdf5-zlib",
       "Kind": "recipe",
       "Version": "HDF5 1.14.6 / zlib 1.3.1",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "cups",
       "Kind": "recipe",
       "Version": "2.4.14",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "qads",
       "Kind": "recipe",
       "Version": "5.1.1",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "fmt",
       "Kind": "recipe",
       "Version": "11.1.4",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "kompute",
       "Kind": "recipe",
       "Version": "342af81a671099ff590effc30af18551db063917 + tSNE.patch",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "glfw",
       "Kind": "recipe",
       "Version": "3.4 (7b6aead9fb88b3623e3b3725ebb42670cbe4c579)",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "hdilib-vulkan",
       "Kind": "recipe",
       "Version": "2.0.1",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "umappp",
       "Kind": "pin",
       "Version": "v3.3.2",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "biovault_bfloat16",
       "Kind": "pin",
       "Version": "v1.0.2",
       "Required": true
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
+      "Profile ID": "Cytosplore EvoViewer",
       "Dependency": "openssl",
       "Kind": "recipe",
       "Version": "3.6.5",
