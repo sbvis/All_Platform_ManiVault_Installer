@@ -1477,110 +1477,101 @@
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 1,
       "Group": "core",
       "Repository": "core",
-      "Ref": "feature/lazy-pointdata",
+      "Ref": "release/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/core.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 2,
       "Group": "data_plugin",
       "Repository": "XSCTreeData",
-      "Ref": "master",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/XSCTreeData.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 3,
       "Group": "data_plugin",
       "Repository": "XSCTreeMetaData",
-      "Ref": "master",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/XSCTreeMetaData.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 7,
       "Group": "plugin",
       "Repository": "HDF5Loader",
-      "Ref": "feature/lazy-pointdata",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/HDF5Loader.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
-      "Order": 15,
-      "Group": "plugin",
-      "Repository": "ExtCsvLoader",
-      "Ref": "main",
-      "Clone URL": "https://github.com/ManiVaultStudio/ExtCsvLoader.git",
-      "Enabled": true
-    },
-    {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 23,
       "Group": "plugin",
       "Repository": "Scatterplot",
-      "Ref": "feature/lazy-pointdata",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/Scatterplot.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 26,
       "Group": "plugin",
       "Repository": "ChartLegendViewPlugin",
-      "Ref": "master",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/ChartLegendViewPlugin.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 31,
       "Group": "plugin",
       "Repository": "XSCPhyTVuPlugin",
-      "Ref": "feature/lazy-pointdata",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/XSCPhyTVuPlugin.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 32,
       "Group": "plugin",
       "Repository": "XSCLoaderPlugin",
-      "Ref": "master",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/XSCLoaderPlugin.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 33,
       "Group": "plugin",
       "Repository": "XSCClusterRankPlugin",
-      "Ref": "feature/lazy-pointdata",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/XSCClusterRankPlugin.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 34,
       "Group": "plugin",
       "Repository": "XSCGeneDetectPlugin",
-      "Ref": "feature/lazy-pointdata",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/XSCGeneDetectPlugin.git",
       "Enabled": true
     },
     {
-      "Profile ID": "CytosploreEvoViewer2",
+      "Profile ID": "Cytosplore-EvoViewer",
       "Order": 35,
       "Group": "plugin",
       "Repository": "EvoViewerSetupPlugin",
-      "Ref": "master",
+      "Ref": "release/core_cytosplore_evoviewer/cytosplore_evoviewer",
       "Clone URL": "https://github.com/ManiVaultStudio/EvoViewerSetupPlugin.git",
       "Enabled": true
     }
