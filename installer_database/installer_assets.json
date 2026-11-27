@@ -97,16 +97,16 @@
       "Installer materials root": "installer_materials/projects/cytosplore-viewer-2026"
     },
     {
-      "Profile ID": "Cytosplore-EvoViewer",
-      "Projects JSON": "installer_materials/projects/Cytosplore-EvoViewer/projects.json",
-      "App JSON": "installer_materials/projects/Cytosplore-EvoViewer/app.json",
-      "App icon": "installer_materials/projects/Cytosplore-EvoViewer/appimage-cytosplore.icns",
-      "DMG background": "installer_materials/projects/Cytosplore-EvoViewer/dmg-background-cytosplore.png",
-      "Folder icons directory": "installer_materials/projects/Cytosplore-EvoViewer/folderIcons-cytosplore",
+      "Profile ID": "Cytosplore EvoViewer",
+      "Projects JSON": "installer_materials/projectscytosplore-evoviewer/projects.json",
+      "App JSON": "installer_materials/projectscytosplore-evoviewer/app.json",
+      "App icon": "installer_materials/projectscytosplore-evoviewer/appimage-cytosplore.icns",
+      "DMG background": "installer_materials/projectscytosplore-evoviewer/dmg-background-cytosplore.png",
+      "Folder icons directory": "installer_materials/projectscytosplore-evoviewer/folderIcons-cytosplore",
       "Apply folder icons": "true",
-      "License directory": "installer_materials/projects/Cytosplore-EvoViewer/license",
-      "Assets directory": "installer_materials/projects/Cytosplore-EvoViewer/assets",
-      "Installer materials root": "installer_materials/projects/Cytosplore-EvoViewer"
+      "License directory": "installer_materials/projectscytosplore-evoviewer/license",
+      "Assets directory": "installer_materials/projectscytosplore-evoviewer/assets",
+      "Installer materials root": "installer_materials/projectscytosplore-evoviewer"
     }
   ]
 }
