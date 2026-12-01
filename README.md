@@ -12,7 +12,58 @@ The host is detected automatically. This creates native installers; it does not 
 
 ## Start
 
-Install Python 3.10 or newer and Git, then use the launcher for your platform. The launcher creates an isolated environment and installs the Python requirements. For a terminal launch, `python Start.py` works on every supported host with a compatible Python interpreter.
+First install Git and Python 3.10 or newer, then clone the repository. Use the launcher shown for your operating system; it creates an isolated `.venv` and installs the Python requirements. Do not copy that environment between computers.
+
+```sh
+git clone https://github.com/sbvis/All_Platform_ManiVault_Installer.git
+cd All_Platform_ManiVault_Installer
+```
+
+### Windows
+
+Install Visual Studio Build Tools with **Desktop development with C++**, plus CMake, Ninja, and NSIS. Open the checkout in PowerShell or Explorer and run:
+
+```powershell
+.\Start.cmd
+```
+
+The build backend discovers Visual Studio and builds the x64 application. Windows ARM64 can run the x64 build through Windows emulation; a native ARM64 installer is not supported by the pinned Qt WebEngine.
+
+### macOS
+
+Install Apple's command-line developer tools and the native build utilities:
+
+```sh
+xcode-select --install
+brew install python git cmake ninja pkg-config
+```
+
+Then launch the app from the checkout:
+
+```sh
+bash Start.command
+```
+
+macOS produces a universal Intel and Apple Silicon DMG. For projects that build HDILib/Vulkan, install the configured Vulkan SDK version and set `VULKAN_SDK` to its `macOS` directory if it is outside the default `~/VulkanSDK/<version>/macOS` location.
+
+### Linux
+
+The supported release-validation baseline is Ubuntu 24.04. Install the compiler, Python environment, Qt WebEngine, and Vulkan development prerequisites:
+
+```sh
+sudo apt-get update
+sudo apt-get install build-essential cmake ninja-build git pkg-config curl zip unzip autoconf automake libtool bison flex gperf python3 python3-venv python3-tk libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb-cursor-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libdbus-1-dev libudev-dev libnss3-dev libvulkan-dev
+```
+
+Launch from the checkout with:
+
+```sh
+sh Start.sh
+```
+
+Linux creates an AppImage for the host architecture. AppImage compatibility with distributions older than the Ubuntu 24.04 build baseline needs separate validation.
+
+On all three systems the launcher starts the local web interface in your browser. To launch without opening a browser, add `--no-browser`; `--listen-port 58000` selects a port. A terminal launch with `python Start.py` also works when that Python is version 3.10 or newer.
 
 Native builds need the platform's compiler, CMake, Ninja, and package tools. See the [platform setup guide](docs/platforms.md). The app's **Check setup** reports missing prerequisites. Package dependencies and their prerequisites are prepared automatically; users do not install individual C++ libraries manually.
 
@@ -30,9 +81,9 @@ When updating an already-running copy, stop the old server using its displayed t
 ## Create an installer
 
 1. Select a project in **Build workflow**. **Project & plug-ins** manages its settings and repository pins.
-2. Run **Check setup**, clone missing repositories, and prepare dependencies.
+2. Run **Check setup**, clone missing repositories, and prepare dependencies. Allow extra time and disk space on the first Windows or Linux build: Qt WebEngine and its prerequisites are compiled for the host.
 3. Choose **Create installer**, confirm the release version, and select **Build project and package** or **Use existing build**.
-4. Find the resulting installer in **Installers**. **Activity** contains run summaries and full logs.
+4. Find the resulting installer in **Installers**. **Activity** contains run summaries and full logs. If a stage fails, open its full log, fix the first reported missing prerequisite, then retry; successful dependencies and package caches are kept for the next run.
 
 The same actions work on all three operating systems. Folder browsing, opening folders, process discovery, pause/resume/stop, and copied terminal commands use the host's conventions. Mac-only configuration fields are hidden on other hosts.
 

@@ -22,7 +22,7 @@ Use `sh Start.sh`. Ubuntu 24.04 is the native release-validation baseline. A typ
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential cmake ninja-build git pkg-config curl zip unzip autoconf automake libtool bison flex gperf python3-venv python3-tk libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb-cursor-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libdbus-1-dev libudev-dev libnss3-dev
+sudo apt-get install build-essential cmake ninja-build git pkg-config curl zip unzip autoconf automake libtool bison flex gperf python3 python3-venv python3-tk libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb-cursor-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libdbus-1-dev libudev-dev libnss3-dev libvulkan-dev
 ```
 
 The AppImage includes application/plug-in runtime libraries, Qt platform plug-ins, Qt WebEngine's helper process and resources, and customization files. Core system libraries such as glibc are excluded. The pinned AppImage tool is checksum-verified and extracted for packaging so the build host does not need FUSE. The output uses the host's architecture.
