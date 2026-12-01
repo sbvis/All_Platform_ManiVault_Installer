@@ -129,7 +129,7 @@ class NativePlatformTests(unittest.TestCase):
 
     def test_windows_generator_explains_missing_cpp_workload(self):
         with patch.object(toolchain, 'vswhere', return_value='vswhere'), patch.object(toolchain.shutil, 'which', return_value=None), patch.object(toolchain.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='[]')):
-            with self.assertRaisesRegex(RuntimeError, 'C\+\+ build tools are missing'): toolchain.generator()
+            with self.assertRaisesRegex(RuntimeError, r'C\+\+ build tools are missing'): toolchain.generator()
 
     def test_real_lock_is_exclusive_and_released_on_close(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -198,14 +198,15 @@ class NativePlatformTests(unittest.TestCase):
                 with short_build_paths(state) as flags:
                     buildtrees = Path(flags[0].split('=', 1)[1])
                     packages = Path(flags[1].split('=', 1)[1])
-                    work = root / 'libraries/.vcpkg-work-short-windows-x64'
+                    work = root / '.vcpkg-work-short-windows-x64'
+                    self.assertEqual(work.parent, root)
                     self.assertEqual(buildtrees, work / 'b')
                     self.assertEqual(packages, work / 'p')
                     self.assertEqual(buildtrees.drive, state.drive)
                     self.assertTrue(work.is_dir())
                     self.assertFalse(work.is_symlink())
                     raise RuntimeError('fixture failure')
-            self.assertTrue((root / 'libraries/.vcpkg-work-short-windows-x64').is_dir())
+            self.assertTrue((root / '.vcpkg-work-short-windows-x64').is_dir())
 
     def test_configured_version_pins_do_not_silently_upgrade(self):
         entries = native.manifest_data(ROOT / 'installer_database/dependencies.json')['dependencies']

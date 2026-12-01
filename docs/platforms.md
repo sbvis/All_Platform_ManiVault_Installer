@@ -12,7 +12,7 @@ The existing universal Qt kit, dependency recipes, native build stages, and DMG 
 
 Open `Start.cmd` from Explorer or a terminal. Install Visual Studio Build Tools with the **Desktop development with C++** workload, CMake, Ninja, and NSIS. A developer terminal is optional: the backend discovers Visual Studio with `vswhere`, matches its installed version to CMake's generators, and targets x64. An already configured compiler terminal uses Ninja.
 
-Windows uses `Scripts/python.exe`, native file locking, `windeployqt.exe`, and CPack's NSIS generator. Stop commands use `taskkill`, not Unix `kill`. A dedicated real directory under `libraries/` shortens deep Qt/Chromium build paths while keeping source and build paths on the same drive; it persists to reuse build files and is ignored by Git. Package and source versions remain pinned; selected static libraries use the dynamic MSVC runtime for compatibility with Qt.
+Windows uses `Scripts/python.exe`, native file locking, `windeployqt.exe`, and CPack's NSIS generator. Stop commands use `taskkill`, not Unix `kill`. A dedicated real directory at the checkout root shortens deep Qt/Chromium build paths while keeping source and build paths on the same drive; it persists to reuse build files and is ignored by Git. Package and source versions remain pinned; selected static libraries use the dynamic MSVC runtime for compatibility with Qt.
 
 Windows 11 ARM64 can build/use the x64 application through emulation. Native Windows ARM64 Qt WebEngine is not claimed as supported by this pinned toolchain.
 
