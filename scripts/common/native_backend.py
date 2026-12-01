@@ -106,6 +106,9 @@ def native_manifest(entries: list[dict], system: str, qt_version: str, baseline:
         else:
             specs.append(name)
     overrides = [{'name': name, 'version': qt_version} for name in QT_PORTS]
+    # Qt 6.10.3's Markdown flag contract predates MD4C 0.6.0's GFM additions.
+    # Keep the built-in md4c dependency at the compatible 0.5.3 release.
+    overrides.append({'name': 'md4c', 'version': '0.5.3'})
     for entry in entries:
         pin = entry['version'].split()[0].lstrip('v')
         names = {'openssl': 'openssl', 'lz4': 'lz4', 'glfw': 'glfw3', 'libpng': 'libpng', 'imagemagick': 'imagemagick'}

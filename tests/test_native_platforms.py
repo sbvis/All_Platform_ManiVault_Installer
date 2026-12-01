@@ -59,6 +59,27 @@ class NativePlatformTests(unittest.TestCase):
         self.assertIn('qtwebengine', ports)
         self.assertEqual(next(o for o in manifest['overrides'] if o['name'] == 'hdf5')['version'], '1.14.6')
 
+    def test_native_custom_git_ports_use_exact_commit_and_fetch_tag(self):
+        entries = native.manifest_data(ROOT / 'installer_database/dependencies.json')['dependencies']
+        selected = [entry for entry in entries if entry['name'] in {'fmt', 'qads', 'cups'}]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.manivault-root').touch()
+            helper = root / 'scripts/common/dependencies/patch_qt6_private_target.py'
+            helper.parent.mkdir(parents=True)
+            helper.touch()
+            (root / 'libraries/native/linux-x64').mkdir(parents=True)
+            with patch.object(native, 'ROOT', root):
+                backend = native.Backend(self.context(), system='linux')
+                overlay = backend.prepare_overlays(root / 'vcpkg', selected)
+            port_paths = {'fmt': 'fmt', 'qads': 'qt-advanced-docking-system', 'cups': 'cups'}
+            by_name = {entry['name']: entry for entry in selected}
+            for name, port in port_paths.items():
+                contents = (overlay / port / 'portfile.cmake').read_text()
+                commit = native.pinned_source_commit(by_name[name])
+                ref = native.pinned_source_ref(by_name[name])
+                self.assertIn(f'REF {commit} FETCH_REF {ref}', contents)
+
     def test_unknown_dependency_requires_an_explicit_native_mapping(self):
         with self.assertRaisesRegex(ValueError, 'native vcpkg port mapping'):
             native.native_manifest([{'name': 'custom', 'version': '1'}], 'linux', '6.10.3', 'a' * 40)
@@ -168,25 +189,23 @@ class NativePlatformTests(unittest.TestCase):
             self.assertTrue((appdir / 'usr/bin/resources/qtwebengine_resources.pak').is_file())
             self.assertEqual(len(list(backend.output.glob('*.AppImage'))), 1)
 
-    def test_windows_short_drive_mapping_is_cleaned_on_failure(self):
-        from scripts.platforms.windows.workspace import short_build_paths
-        with tempfile.TemporaryDirectory() as directory, patch('scripts.platforms.windows.workspace.subprocess.run', return_value=subprocess.CompletedProcess([], 0)) as run, patch('scripts.platforms.windows.workspace.Path.exists', return_value=False):
-            with self.assertRaisesRegex(RuntimeError, 'fixture failure'):
-                with short_build_paths(Path(directory)) as flags:
-                    self.assertTrue(flags[0].startswith('--x-buildtrees-root='))
-                    raise RuntimeError('fixture failure')
-            self.assertEqual(run.call_args.args[0][-1], '/D')
-
-    def test_windows_recovers_its_drive_mapping_after_forced_termination(self):
+    def test_windows_short_build_paths_use_real_same_drive_directory(self):
         from scripts.platforms.windows.workspace import short_build_paths
         with tempfile.TemporaryDirectory() as directory:
-            state = Path(directory)
-            listing = 'Y:\\: => ' + str(state / 'vcpkg-work') + '\n'
-            with patch('scripts.platforms.windows.workspace.subprocess.run', return_value=subprocess.CompletedProcess([], 0, stdout=listing)) as run:
+            root = Path(directory); (root / '.manivault-root').touch()
+            state = root / 'libraries/native/windows-x64'; state.mkdir(parents=True)
+            with self.assertRaisesRegex(RuntimeError, 'fixture failure'):
                 with short_build_paths(state) as flags:
-                    self.assertEqual(flags[0], '--x-buildtrees-root=Y:/b')
-                self.assertEqual(run.call_count, 2)
-                self.assertEqual(run.call_args.args[0], ['subst', 'Y:', '/D'])
+                    buildtrees = Path(flags[0].split('=', 1)[1])
+                    packages = Path(flags[1].split('=', 1)[1])
+                    work = root / 'libraries/.vcpkg-work-short-windows-x64'
+                    self.assertEqual(buildtrees, work / 'b')
+                    self.assertEqual(packages, work / 'p')
+                    self.assertEqual(buildtrees.drive, state.drive)
+                    self.assertTrue(work.is_dir())
+                    self.assertFalse(work.is_symlink())
+                    raise RuntimeError('fixture failure')
+            self.assertTrue((root / 'libraries/.vcpkg-work-short-windows-x64').is_dir())
 
     def test_configured_version_pins_do_not_silently_upgrade(self):
         entries = native.manifest_data(ROOT / 'installer_database/dependencies.json')['dependencies']
@@ -195,6 +214,7 @@ class NativePlatformTests(unittest.TestCase):
         self.assertTrue(all(overrides[name] == '6.10.3' for name in native.QT_PORTS))
         self.assertEqual(overrides['lz4'], '1.9.4')
         self.assertEqual(overrides['zlib'], '1.3.1')
+        self.assertEqual(overrides['md4c'], '0.5.3')
         self.assertNotIn('fmt', overrides)  # Exact fmt release is provided by its custom port.
 
     def test_native_readiness_rechecks_actual_vcpkg_package_records(self):
