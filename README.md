@@ -137,6 +137,6 @@ Dry runs describe the selected host's workflow without downloading, compiling, o
 
 Application code is under `installer_runtime/`, shared build code under `scripts/common/`, and platform implementations under `scripts/platforms/`. The root launchers are entrypoints. See the [folder map](docs/structure.md).
 
-Run `python -m unittest discover -s tests` for unit and fixture integration checks. CI runs them on macOS, Windows, and Ubuntu, including a real small CMake build. The native validation workflow compiles the pinned dependency graph on all three systems for dependency-affecting changes and weekly; its manual release run builds and packages the selected project on each native host.
+Run `python -m unittest discover -s tests` for unit and fixture integration checks. CI runs them on macOS, Windows, and Ubuntu, including a real small CMake build. The native validation workflow prepares the pinned dependency graph on all three systems for dependency-affecting changes and weekly, compiling uncached packages on their native host and reusing ABI-checked package caches when available. Its manual release run builds and packages the selected project on each native host.
 
 Native release validation must pass on its actual host before distributing installers. The presence of a platform adapter or a simulated packaging test alone is not release certification. See [testing and coverage](docs/testing.md).
