@@ -19,6 +19,12 @@ def version_environment(entries: list[dict]) -> dict[str, str]:
             if not re.fullmatch(r"v?\d+\.\d+(?:\.\d+)*(?:[-+][A-Za-z0-9.-]+)?", pin):
                 raise ValueError(f"{name} uses a release version, such as 1.2.3. Use a release tag rather than a branch.")
             values[VERSION_VARIABLES[name]] = pin.removeprefix('v')
+        if name == 'fmt':
+            source = (entry.get('recipe') or {}).get('source') or {}
+            commit = str(source.get('commit', ''))
+            if not re.fullmatch(r'[a-fA-F0-9]{40}', commit):
+                raise ValueError('fmt needs its exact 40-character source commit in Recipe JSON.')
+            values['FMT_COMMIT'] = commit.lower()
         if name in {'flann', 'glfw'}:
             match = re.search(r'\(([a-fA-F0-9]{40})\)', version)
             values[name.upper() + '_COMMIT'] = match.group(1) if match else ''

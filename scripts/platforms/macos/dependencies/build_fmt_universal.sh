@@ -20,6 +20,7 @@ LIBRARIES_ROOT="${LIBRARIES_ROOT:-$(cd "$SCRIPTS_ROOT/../libraries" && pwd)}"
 #######################################
 
 FMT_VERSION="${FMT_VERSION:-11.1.4}"
+FMT_COMMIT="${FMT_COMMIT:-123913715afeb8a437e6388b4473fcc4753e1c9a}"
 FMT_DIR="$LIBRARIES_ROOT/fmt-${FMT_VERSION}"
 FMT_REPO="https://github.com/fmtlib/fmt.git"
 
@@ -171,6 +172,8 @@ if [ ! -d "$FMT_DIR/.git" ]; then
         "$FMT_REPO" \
         "$FMT_DIR"
 
+    "$GIT_BIN" -C "$FMT_DIR" checkout --detach "$FMT_COMMIT"
+
 else
 
     echo ""
@@ -183,11 +186,16 @@ else
 
     "$GIT_BIN" fetch --tags >/dev/null 2>&1 || true
 
-    "$GIT_BIN" checkout "$FMT_VERSION"
+    "$GIT_BIN" checkout --detach "$FMT_COMMIT"
 
 fi
 
 cd "$FMT_DIR"
+
+if [ "$("$GIT_BIN" rev-parse HEAD)" != "$FMT_COMMIT" ]; then
+    echo "❌ fmt $FMT_VERSION does not match the pinned commit $FMT_COMMIT." >&2
+    exit 1
+fi
 
 #######################################
 # Clean previous builds
