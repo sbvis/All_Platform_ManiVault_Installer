@@ -87,7 +87,7 @@ jobs:
             ${{ runner.os }}-native-vcpkg-
       - name: Compile pinned dependencies on this native host
         if: github.event_name != 'workflow_dispatch'
-        run: python scripts/installer_engine.py dependencies cytosplore-viewer-2026 --dependency-mode always --jobs 2
+        run: python scripts/installer_engine.py dependencies cytosplore-viewer-2026 --dependency-mode if-missing --jobs 2
       - name: Build and package selected project
         if: github.event_name == 'workflow_dispatch'
         shell: python
