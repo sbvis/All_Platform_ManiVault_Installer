@@ -37,6 +37,6 @@ Build/install folders are separated by host and architecture. Saved shared paths
 
 ## Native validation
 
-`Platform checks` runs tests on all three hosts. Its Windows/Linux jobs also resolve the complete pinned package graph without compiling it. `Native release validation` performs a full selected-project build on Windows and Linux when manually triggered. Private source repositories require suitable Git credentials on those runners.
+`Platform checks` runs tests on all three hosts. Its Windows/Linux jobs also resolve the complete pinned package graph without compiling it. `Native release validation` prepares dependencies on the native host and reuses vcpkg binary packages only when their ABI matches. Its manual run builds and packages the selected project on Windows, macOS, and Linux. Private source repositories require suitable Git credentials on those runners.
 
 The interface uses the build host, not the browser's operating system, for platform details. Mac profiles show their configured Intel/Apple silicon targets and minimum macOS version. Windows profiles show x64; Linux profiles show the native target architecture. The saved application version is shown on every host. Mac-only architecture, deployment-target, Qt-folder, and Vulkan SDK settings are hidden on other hosts, where vcpkg supplies the native packages. Folder actions use the host's file manager.
