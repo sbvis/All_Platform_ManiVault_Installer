@@ -1,4 +1,5 @@
 """Universal Jupyter must use managed crypto and load runtime Python globally."""
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -49,6 +50,7 @@ message(STATUS "keep other dependencies")
                     self.assertIn('Python::Python', target)
                     self.assertNotIn('ExportExternalSymbolsHint', loader)
 
+    @unittest.skipIf(os.name == 'nt', 'This integration fixture verifies the macOS static archive configuration.')
     def test_managed_openssl_wins_over_machine_package_configuration(self):
         import re
         import shutil
@@ -65,8 +67,9 @@ message(STATUS "keep other dependencies")
             (managed / 'lib').mkdir()
             (managed / 'include/openssl/ssl.h').write_text('/* fixture */\n')
             (managed / 'include/openssl/opensslv.h').write_text('#define OPENSSL_VERSION_NUMBER 0x30600050L\n')
+            library_suffix = '.lib' if os.name == 'nt' else '.a'
             for name in ['crypto', 'ssl']:
-                (managed / f'lib/lib{name}.a').write_bytes(b'!<arch>\n')
+                (managed / f'lib/lib{name}{library_suffix}').write_bytes(b'!<arch>\n')
             machine = root / 'machine/lib/cmake/OpenSSL'
             machine.mkdir(parents=True)
             (machine / 'OpenSSLConfig.cmake').write_text('message(FATAL_ERROR "Machine package was selected")\n')
@@ -78,9 +81,10 @@ if(NOT actual STREQUAL OPENSSL_CRYPTO_LIBRARY)
     message(FATAL_ERROR "Managed crypto was not selected")
 endif()
 ''')
-            subprocess.run(['cmake', '-S', str(root), '-B', str(root / 'build'),
+            result = subprocess.run(['cmake', '-S', str(root), '-B', str(root / 'build'),
                 '-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=' + preference,
                 '-DCMAKE_PREFIX_PATH=' + str(root / 'machine'),
                 '-DOPENSSL_USE_STATIC_LIBS=ON', '-DOPENSSL_INCLUDE_DIR=' + str(managed / 'include'),
-                '-DOPENSSL_CRYPTO_LIBRARY=' + str(managed / 'lib/libcrypto.a'),
-                '-DOPENSSL_SSL_LIBRARY=' + str(managed / 'lib/libssl.a')], check=True, capture_output=True)
+                '-DOPENSSL_CRYPTO_LIBRARY=' + str(managed / f'lib/libcrypto{library_suffix}'),
+                '-DOPENSSL_SSL_LIBRARY=' + str(managed / f'lib/libssl{library_suffix}')], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
