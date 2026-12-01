@@ -70,6 +70,22 @@ def selected_entries(entries: list[dict], selected: str = '') -> list[dict]:
     return [by_name[name] for name in ordered]
 
 
+def pinned_source_commit(entry: dict) -> str:
+    source = (entry.get('recipe') or {}).get('source') or {}
+    commit = str(source.get('commit', ''))
+    if not re.fullmatch(r'[a-fA-F0-9]{40}', commit):
+        raise ValueError(f"{entry['name']} needs its exact 40-character source commit in Recipe JSON.")
+    return commit.lower()
+
+
+def pinned_source_ref(entry: dict) -> str:
+    source = (entry.get('recipe') or {}).get('source') or {}
+    ref = str(source.get('ref', ''))
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/-]*', ref):
+        raise ValueError(f"{entry['name']} needs its release tag in Recipe JSON.")
+    return ref
+
+
 def native_manifest(entries: list[dict], system: str, qt_version: str, baseline: str) -> dict:
     dependencies = list(QT_PORTS)
     for entry in entries:
@@ -258,23 +274,27 @@ class Backend(WindowsPackaging, LinuxPackaging):
             destination = overlays / 'fmt'; destination.mkdir(exist_ok=True)
             (destination / 'vcpkg.json').write_text(json.dumps({'name': 'fmt', 'version': by_name['fmt']['version'].split()[0],
                 'dependencies': [{'name': 'vcpkg-cmake', 'host': True}, {'name': 'vcpkg-cmake-config', 'host': True}]}))
-            (destination / 'portfile.cmake').write_text('vcpkg_from_git(OUT_SOURCE_PATH SOURCE_PATH URL https://github.com/fmtlib/fmt.git REF ${VERSION})\nvcpkg_cmake_configure(SOURCE_PATH "${SOURCE_PATH}" OPTIONS -DFMT_CMAKE_DIR=share/fmt -DFMT_TEST=OFF -DFMT_DOC=OFF)\nvcpkg_cmake_install()\nvcpkg_cmake_config_fixup()\nvcpkg_fixup_pkgconfig()\nfile(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include" "${CURRENT_PACKAGES_DIR}/debug/share")\nvcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")\n')
+            commit = pinned_source_commit(by_name['fmt'])
+            ref = pinned_source_ref(by_name['fmt'])
+            (destination / 'portfile.cmake').write_text(f'vcpkg_from_git(OUT_SOURCE_PATH SOURCE_PATH URL https://github.com/fmtlib/fmt.git REF {commit} FETCH_REF {ref})\nvcpkg_cmake_configure(SOURCE_PATH "${{SOURCE_PATH}}" OPTIONS -DFMT_CMAKE_DIR=share/fmt -DFMT_TEST=OFF -DFMT_DOC=OFF)\nvcpkg_cmake_install()\nvcpkg_cmake_config_fixup()\nvcpkg_fixup_pkgconfig()\nfile(REMOVE_RECURSE "${{CURRENT_PACKAGES_DIR}}/debug/include" "${{CURRENT_PACKAGES_DIR}}/debug/share")\nvcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")\n')
         if 'qads' in by_name:
             destination = overlays / 'qt-advanced-docking-system'; destination.mkdir(exist_ok=True)
             (destination / 'vcpkg.json').write_text(json.dumps({'name': destination.name, 'version-string': by_name['qads']['version'],
                 'dependencies': [{'name': 'qtbase', 'default-features': False, 'features': ['gui', 'widgets']}, {'name': 'vcpkg-cmake', 'host': True}, {'name': 'vcpkg-cmake-config', 'host': True}]}))
             shutil.copy2(ROOT / 'scripts/common/dependencies/patch_qt6_private_target.py', destination)
-            (destination / 'portfile.cmake').write_text('''vcpkg_from_git(OUT_SOURCE_PATH SOURCE_PATH
+            commit = pinned_source_commit(by_name['qads'])
+            ref = pinned_source_ref(by_name['qads'])
+            (destination / 'portfile.cmake').write_text(f'''vcpkg_from_git(OUT_SOURCE_PATH SOURCE_PATH
  URL https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git
- REF v${VERSION})
+ REF {commit} FETCH_REF {ref})
 vcpkg_find_acquire_program(PYTHON3)
-vcpkg_execute_required_process(COMMAND "${PYTHON3}" "${CMAKE_CURRENT_LIST_DIR}/patch_qt6_private_target.py" "${SOURCE_PATH}/src/CMakeLists.txt"
- WORKING_DIRECTORY "${SOURCE_PATH}" LOGNAME qt-private-compatibility)
-vcpkg_cmake_configure(SOURCE_PATH "${SOURCE_PATH}" OPTIONS -DBUILD_EXAMPLES=OFF -DQT_VERSION_MAJOR=6 -DBUILD_STATIC=OFF)
+vcpkg_execute_required_process(COMMAND "${{PYTHON3}}" "${{CMAKE_CURRENT_LIST_DIR}}/patch_qt6_private_target.py" "${{SOURCE_PATH}}/src/CMakeLists.txt"
+ WORKING_DIRECTORY "${{SOURCE_PATH}}" LOGNAME qt-private-compatibility)
+vcpkg_cmake_configure(SOURCE_PATH "${{SOURCE_PATH}}" OPTIONS -DBUILD_EXAMPLES=OFF -DQT_VERSION_MAJOR=6 -DBUILD_STATIC=OFF)
 vcpkg_cmake_install()
 vcpkg_cmake_config_fixup(PACKAGE_NAME qtadvanceddocking-qt6 CONFIG_PATH lib/cmake/qtadvanceddocking-qt6)
-file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include")
-vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")
+file(REMOVE_RECURSE "${{CURRENT_PACKAGES_DIR}}/debug/include")
+vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
 ''')
         if 'kompute' in by_name:
             source = self.hdi_source(by_name.get('hdilib-vulkan', {'version': '2.0.1'}))
@@ -282,12 +302,14 @@ vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")
         if self.system == 'linux' and 'cups' in by_name:
             destination = overlays / 'cups'; destination.mkdir(exist_ok=True)
             (destination / 'vcpkg.json').write_text(json.dumps({'name': 'cups', 'version-string': by_name['cups']['version'], 'supports': 'linux'}))
-            (destination / 'portfile.cmake').write_text('''vcpkg_from_git(OUT_SOURCE_PATH SOURCE_PATH URL https://github.com/OpenPrinting/cups.git REF v${VERSION})
-vcpkg_configure_make(SOURCE_PATH "${SOURCE_PATH}" OPTIONS --disable-launchd --disable-gssapi --without-tls --enable-shared --disable-static)
+            commit = pinned_source_commit(by_name['cups'])
+            ref = pinned_source_ref(by_name['cups'])
+            (destination / 'portfile.cmake').write_text(f'''vcpkg_from_git(OUT_SOURCE_PATH SOURCE_PATH URL https://github.com/OpenPrinting/cups.git REF {commit} FETCH_REF {ref})
+vcpkg_configure_make(SOURCE_PATH "${{SOURCE_PATH}}" OPTIONS --disable-launchd --disable-gssapi --without-tls --enable-shared --disable-static)
 vcpkg_install_make(SUBPATH cups)
 vcpkg_fixup_pkgconfig()
-file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include")
-vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")
+file(REMOVE_RECURSE "${{CURRENT_PACKAGES_DIR}}/debug/include")
+vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
 ''')
         return overlays
 

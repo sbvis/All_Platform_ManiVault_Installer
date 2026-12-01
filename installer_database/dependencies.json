@@ -69,7 +69,7 @@
       "Artifacts JSON": "[\"libraries/cups-2.4.14/build_universal/lib/libcups.2.dylib\"]",
       "Runtime Files JSON": "[\"libraries/cups-2.4.14/build_universal/lib/libcups.2.dylib\"]",
       "Requires JSON": "[]",
-      "Recipe JSON": null,
+      "Recipe JSON": "{\"source\":{\"url\":\"https://github.com/OpenPrinting/cups.git\",\"ref\":\"v2.4.14\",\"commit\":\"2190813d4e78690806f4033c1f120f8e01e69e07\"}}",
       "Source URL": "https://github.com/OpenPrinting/cups.git"
     },
     {
@@ -81,7 +81,7 @@
       "Artifacts JSON": "[\"libraries/qads/build_universal/lib/libqtadvanceddocking-qt6.dylib\"]",
       "Runtime Files JSON": "[\"libraries/qads/build_universal/lib/libqtadvanceddocking-qt6.dylib\"]",
       "Requires JSON": "[]",
-      "Recipe JSON": "{\"source\":{\"url\":\"https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git\",\"ref\":\"5.1.1\"}}",
+      "Recipe JSON": "{\"source\":{\"url\":\"https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git\",\"ref\":\"v5.1.1\",\"commit\":\"023ce95934fecfd4cf5c672c9c404fabe0f54923\"}}",
       "Source URL": "https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git"
     },
     {
@@ -93,7 +93,7 @@
       "Artifacts JSON": "[\"libraries/fmt-11.1.4/build_universal/lib/libfmt.a\"]",
       "Runtime Files JSON": "[]",
       "Requires JSON": "[]",
-      "Recipe JSON": null,
+      "Recipe JSON": "{\"source\":{\"url\":\"https://github.com/fmtlib/fmt.git\",\"ref\":\"11.1.4\",\"commit\":\"123913715afeb8a437e6388b4473fcc4753e1c9a\"}}",
       "Source URL": "https://github.com/fmtlib/fmt.git"
     },
     {
