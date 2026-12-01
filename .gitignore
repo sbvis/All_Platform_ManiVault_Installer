@@ -163,7 +163,8 @@ vcpkg/packages/
 vcpkg/buildtrees/
 vcpkg/downloads/
 .vcpkg/
-.vcpkg-work-short-*/
+/.vcpkg-work-short-*/
+/libraries/.vcpkg-work-short-*/
 
 # Additional native build artifacts and local compiler state
 cmake-build-*/

@@ -14,6 +14,8 @@ class GitignoreTests(unittest.TestCase):
         ignored = [
             'libraries/.tools/vcpkg/vcpkg', 'libraries/native/windows-x64/prepared.json',
             'libraries/.vcpkg/binary-cache/package.zip', 'builds/example/build/CMakeCache.txt',
+            'libraries/.vcpkg-work-short-windows-x64/b/qtbase/build.ninja',
+            '.vcpkg-work-short-windows-x64/b/qtbase/build.ninja',
             'sources/example/core/CMakeLists.txt', 'application/setup.exe',
             '.venv/bin/python', '.installer_runtime/server/instance.json',
             'installer_database/local/run_output/run.log', 'installer_database/.database.lock',
