@@ -1,5 +1,36 @@
 name: Native release validation
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'installer_database/dependencies.json'
+      - 'installer_database/project_dependencies.json'
+      - 'installer_database/projects.json'
+      - 'installer_database/source_pins.json'
+      - 'requirements.txt'
+      - 'installer_runtime/common/dependency_config.py'
+      - 'installer_runtime/common/platform.py'
+      - 'scripts/common/dependencies/**'
+      - 'scripts/common/native_backend.py'
+      - 'scripts/common/workflow/installer_engine.py'
+      - 'scripts/platforms/**'
+      - '.github/workflows/native-release.yml'
+  pull_request:
+    paths:
+      - 'installer_database/dependencies.json'
+      - 'installer_database/project_dependencies.json'
+      - 'installer_database/projects.json'
+      - 'installer_database/source_pins.json'
+      - 'requirements.txt'
+      - 'installer_runtime/common/dependency_config.py'
+      - 'installer_runtime/common/platform.py'
+      - 'scripts/common/dependencies/**'
+      - 'scripts/common/native_backend.py'
+      - 'scripts/common/workflow/installer_engine.py'
+      - 'scripts/platforms/**'
+      - '.github/workflows/native-release.yml'
+  schedule:
+    - cron: '17 3 * * 1'
   workflow_dispatch:
     inputs:
       profile:
@@ -13,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04]
+        os: [windows-2022, ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
     steps:
@@ -24,34 +55,71 @@ jobs:
       - name: Windows prerequisites
         if: runner.os == 'Windows'
         run: choco install ninja nsis --yes --no-progress
+      - name: macOS prerequisites
+        if: runner.os == 'macOS'
+        run: brew install cmake ninja pkg-config
+      - name: Pinned macOS Vulkan SDK
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=1.4.350.0
+          archive="$RUNNER_TEMP/vulkansdk-macos-$version.zip"
+          curl --fail --location --retry 5 "https://sdk.lunarg.com/sdk/download/$version/mac/vulkansdk-macos-$version.zip" --output "$archive"
+          echo '7acc181b8fd9b4781bf51ed086222ec95d22004b85b3d0a6683a7e48ca5a1679  '"$archive" | shasum -a 256 --check
+          ditto -x -k "$archive" "$RUNNER_TEMP"
+          installer="$RUNNER_TEMP/vulkansdk-macos-$version.app/Contents/MacOS/vulkansdk-macOS-$version"
+          sudo "$installer" --root "$HOME/VulkanSDK/$version" --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.core
+          echo "VULKAN_SDK=$HOME/VulkanSDK/$version/macOS" >> "$GITHUB_ENV"
       - name: Linux prerequisites
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build git pkg-config curl zip unzip autoconf automake libtool bison flex gperf python3-venv python3-tk libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb-cursor-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libdbus-1-dev libudev-dev libnss3-dev
+          sudo apt-get install -y build-essential cmake ninja-build git pkg-config curl zip unzip autoconf automake libtool bison flex gperf python3-venv python3-tk libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb-cursor-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libdbus-1-dev libudev-dev libnss3-dev libvulkan-dev
       - run: python -m pip install -r requirements.txt
       - uses: actions/cache@v4
         with:
           path: |
             libraries/native/*/binary-cache
+            libraries/.vcpkg/binary-cache
           key: ${{ runner.os }}-native-vcpkg-${{ hashFiles('installer_database/dependencies.json', 'scripts/**') }}
           restore-keys: |
             ${{ runner.os }}-native-vcpkg-
+      - name: Compile pinned dependencies on this native host
+        if: github.event_name != 'workflow_dispatch'
+        run: python scripts/installer_engine.py dependencies cytosplore-viewer-2026 --dependency-mode always --jobs 2
       - name: Build and package selected project
+        if: github.event_name == 'workflow_dispatch'
         shell: python
         env:
-          PROFILE: ${{ inputs.profile }}
+          PROFILE: ${{ inputs.profile || 'manivault-master' }}
         run: |
           import os, subprocess, sys
           subprocess.run([sys.executable, 'scripts/installer_engine.py', 'full', os.environ['PROFILE'], '--jobs', '2'], check=True)
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: success() && github.event_name == 'workflow_dispatch'
         with:
-          name: installer-${{ runner.os }}
+          name: candidate-${{ runner.os }}
           path: application/*
           if-no-files-found: error
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: logs-${{ runner.os }}
           path: installer_database/local/run_output/*
+  release-ready:
+    if: github.event_name == 'workflow_dispatch' && success()
+    needs: [release]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: candidate-*
+          path: validated-installers
+          merge-multiple: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: validated-installers-all-platforms
+          path: validated-installers/*
+          if-no-files-found: error
