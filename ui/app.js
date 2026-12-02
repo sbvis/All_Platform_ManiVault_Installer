@@ -539,6 +539,42 @@ function formatElapsed(total) {
       ? `${Math.floor(s / 60)}m ${s % 60}s`
       : `${s}s`;
 }
+function progressEstimate(live, lines, elapsed) {
+  const completedRuns = (state.runs || []).filter((run) =>
+    run["Profile ID"] === live.profile && run.Action === live.action &&
+    ["succeeded", "success", "completed"].includes(String(run.Status || "").toLowerCase()) &&
+    run["Started UTC"] && run["Finished UTC"],
+  );
+  const previousDurations = completedRuns.slice(-3).map((run) =>
+    Math.max(0, (Date.parse(run["Finished UTC"]) - Date.parse(run["Started UTC"])) / 1000),
+  ).filter(Number.isFinite);
+  if (previousDurations.length) {
+    const typical = previousDurations.reduce((sum, value) => sum + value, 0) / previousDurations.length;
+    const remaining = typical - elapsed;
+    if (remaining > 0)
+      return { text: `Estimated time left · ${formatElapsed(remaining)}`, title: `Rough estimate from ${previousDurations.length} previous successful ${live.action} run(s) for this profile.` };
+  }
+  if (Number(live.workflowStage) === 2) {
+    const match = [...lines].reverse().map((line) =>
+      line.match(/^Installing\s+(\d+)\/(\d+)\s+([^:\s]+):([^\s.]+)/),
+    ).find(Boolean);
+    if (match) {
+      const current = Number(match[1]), total = Number(match[2]);
+      const project = (state.projects || []).find((item) => item["Profile ID"] === live.profile);
+      const field = nativeHost.name === "windows" ? "Windows architectures" : "Linux architectures";
+      const targets = nativeHost.name === "linux" ? 1 : String(project?.[field] || "x64;arm64").split(";").filter(Boolean).length;
+      const targetProgress = live.targetProgress || {};
+      const stageStart = targetProgress.started || live.workflowStageStarted;
+      const stageElapsed = stageStart ? Math.max(1, (Date.now() - Date.parse(stageStart)) / 1000) : Number(live.workflowStageElapsedSeconds) || elapsed;
+      const unitsDone = Math.max(1, current - 1);
+      const remainingUnits = Math.max(0, total - current + 1) + total * Math.max(0, targets - Number(targetProgress.completed || 0) - 1);
+      const remaining = stageElapsed / unitsDone * remainingUnits;
+      if (Number.isFinite(remaining) && remaining > 0)
+        return { text: `Rough dependency time left · ${formatElapsed(remaining)}`, title: `Estimated from ${current - 1} of ${total} packages started and the selected architecture count. Application build and packaging time is not included.` };
+    }
+  }
+  return { text: live.active ? "Time left · estimating from this run" : "", title: "Time estimate will improve as this profile completes builds." };
+}
 function drawProgress(live) {
   const panel = $("#buildProgress");
   if (!live) {
@@ -564,9 +600,10 @@ function drawProgress(live) {
     : 0;
   $("#progressElapsed").textContent = `Elapsed · ${formatElapsed(elapsed)}`;
   const statuses = workflowStepStates(live, lines, Boolean(typeof state !== "undefined" && state.signing?.configured));
-  const phase = statuses.findIndex((status) =>
-    ["running", "paused"].includes(status),
-  );
+  const phase = statuses.findIndex((status) => ["running", "paused", "failed", "interrupted"].includes(status));
+  const included = statuses.map((status, index) => ({ status, index })).filter((item) => !["skipped", "pending"].includes(item.status));
+  const completed = included.filter((item) => item.status === "completed").length;
+  const currentStep = included.findIndex((item) => item.index === phase) + 1;
   const names = [
     "Preparing repositories",
     "Installing dependencies",
@@ -576,22 +613,18 @@ function drawProgress(live) {
     "Verifying installer",
     "Signing installer",
   ];
+  const estimate = progressEstimate(live, lines, elapsed);
   $("#progressEta").textContent = live.active
-    ? live.paused
-      ? "Paused — resume when ready"
-      : names[phase] || "Working on this operation"
-    : live.status === "failed"
-      ? "Stopped on an error"
-      : "Operation finished";
-  $("#progressEta").title =
-    "Shows the current workflow stage. Compiler task counts are not an overall percentage.";
+    ? live.paused ? "Paused — resume when ready" : estimate.text
+    : live.status === "failed" ? "Stopped on an error" : "Operation finished";
+  $("#progressEta").title = live.paused ? "The build is paused." : estimate.title;
   $("#progressPercent").textContent = live.active
     ? live.paused
-      ? "Paused"
-      : "In progress"
+      ? `${completed}/${included.length} steps complete · Paused`
+      : `${completed}/${included.length} steps complete${currentStep ? ` · Step ${currentStep}/${included.length}` : ""}`
     : live.status === "failed"
-      ? "Failed"
-      : "Finished";
+      ? `${completed}/${included.length} steps complete · Failed`
+      : `${completed}/${included.length} steps complete · Finished`;
   panel.setAttribute("aria-busy", String(Boolean(live.active && !live.paused)));
   panel.querySelector(".progress-bar").style.width = "100%";
   panel.classList.remove("indeterminate");
@@ -601,8 +634,12 @@ function drawProgress(live) {
   );
   const meaningful = [...lines]
     .reverse()
-    .find((line) => !line.startsWith("[studio-stage:"));
-  $("#progressStage").textContent = meaningful || "Preparing…";
+    .find((line) => !line.startsWith("[studio-stage:") && !line.startsWith("[studio-stage-time:"));
+  const install = [...lines].reverse().map((line) => line.match(/^Installing\s+(\d+)\/(\d+)\s+([^:]+):([^\s.]+)/)).find(Boolean);
+  const target = live.targetProgress;
+  const targetLabel = target ? `${target.target} target · ${target.completed}/${target.total} completed` : "";
+  const packageLabel = install ? `Package ${install[1]}/${install[2]} · ${install[3]}` : "";
+  $("#progressStage").textContent = [names[phase] || meaningful || "Preparing…", targetLabel, packageLabel].filter(Boolean).join(" · ");
   $("#progressLog").textContent = lines.slice(-5).join("\n");
 }
 function tag(status) {
@@ -949,6 +986,24 @@ function projectPlatformDetails(project, host = nativeHost) {
       architecture: String(project.Architectures || "Not set").split(";")
         .map((value) => ({ arm64: "Apple silicon", x86_64: "Intel" })[value.trim()] || value.trim()).join(" + "),
       platform: project["Minimum macOS"] ? `macOS ${project["Minimum macOS"]}+` : "macOS not set",
+    };
+  }
+  if (host.name === "windows") {
+    return {
+      architecture: String(project["Windows architectures"] || "x64;arm64").split(";")
+        .map((value) => ({ x64: "Intel/AMD x64", arm64: "ARM64" })[value.trim()] || value.trim()).join(" + "),
+      platform: project["Minimum Windows"] === "10.0.22621" ? "Windows 11 22H2+" : "Windows 10 1809+",
+    };
+  }
+  if (host.name === "linux") {
+    const arches = String(project["Linux architectures"] || "x64;arm64").split(";").map((value) => value.trim());
+    const baselines = [];
+    if (arches.includes("x64")) baselines.push(`x64: Ubuntu ${project["Minimum Linux x64"] === "ubuntu-24.04" ? "24.04 / glibc 2.39+" : "22.04 / glibc 2.35+"}`);
+    if (arches.includes("arm64")) baselines.push(`ARM64: Ubuntu ${project["Minimum Linux ARM64"] === "ubuntu-22.04" ? "22.04 / glibc 2.35+" : "24.04 / glibc 2.39+"}`);
+    return {
+      architecture: arches
+        .map((value) => ({ x64: "Intel/AMD x64", arm64: "ARM64" })[value.trim()] || value.trim()).join(" + "),
+      platform: baselines.join(" · ") || "Linux baseline not set",
     };
   }
   return {
@@ -2108,9 +2163,19 @@ function dialog(title, fields, kind = "") {
   $("#form").className = "form";
   $("#form").innerHTML = fields
     .map((f) => {
+      if (f.platform && f.platform !== nativeHost.name) {
+        if (f.section || f.notice) return "";
+        const values = f.multi
+          ? f.value || []
+          : [f.value == null ? "" : f.value];
+        return values
+          .map((value) => `<input type="hidden" name="${esc(f.name)}"${f.multi ? ' data-multiple="true"' : ""} value="${esc(value)}">`)
+          .join("");
+      }
       if (f.hidden)
         return `<input type="hidden" name="${esc(f.name)}" value="${esc(f.value || "")}">`;
-      if (f.section) return "";
+      if (f.section)
+        return `<div class="form-section"><strong>${esc(f.section)}</strong>${f.help ? `<span>${esc(f.help)}</span>` : ""}</div>`;
       if (f.notice)
         return `<div class="impact-note wide">${esc(f.notice)}</div>`;
       if (f.multi)
@@ -2157,6 +2222,10 @@ function dialog(title, fields, kind = "") {
           "Display name",
           "App version",
           "Architectures",
+          "Minimum macOS",
+          "Minimum Windows",
+          "Minimum Linux x64",
+          "Minimum Linux ARM64",
           "Build type",
         ].includes(f.name)) ||
         f.multiline ||
@@ -2524,17 +2593,71 @@ function editProjectSettings() {
         value: p["Display name"],
       },
       { name: "App version", label: "Version", value: p["App version"] },
+      { section: "macOS", platform: "macos", help: "Universal app architecture and deployment target." },
       {
         name: "Architectures",
-        hidden: nativeHost.name !== "macos",
-        label: "Architectures (semicolon separated)",
-        value: p.Architectures,
+        platform: "macos",
+        label: "macOS architectures",
+        multi: true,
+        value: String(p.Architectures || "x86_64;arm64").split(";"),
+        options: [["Intel 64-bit (x86_64)", "x86_64"], ["Apple silicon (ARM64)", "arm64"]],
       },
       {
         name: "Minimum macOS",
-        hidden: nativeHost.name !== "macos",
+        platform: "macos",
         label: "Minimum macOS version",
         value: p["Minimum macOS"],
+      },
+      {
+        platform: "macos",
+        notice: "macOS builds a universal app from the selected architectures. The minimum macOS version applies to the whole app.",
+      },
+      { section: "Windows", platform: "windows", help: "Choose the architectures in one setup EXE and the oldest supported Windows release." },
+      {
+        platform: "windows",
+        notice: "The Windows setup combines the selected x64 and ARM64 application payloads and chooses the native payload when installed. Windows 10 version 1809 is the broadest supported minimum; 32-bit Windows is not supported by the pinned Qt/WebEngine stack.",
+      },
+      {
+        name: "Windows architectures",
+        platform: "windows",
+        label: "Windows architecture targets",
+        multi: true,
+        value: String(p["Windows architectures"] || "x64;arm64").split(";"),
+        options: [["Intel/AMD 64-bit (x64)", "x64"], ["ARM 64-bit (ARM64)", "arm64"]],
+      },
+      {
+        name: "Minimum Windows",
+        platform: "windows",
+        label: "Minimum Windows version",
+        value: p["Minimum Windows"] || "10.0.17763",
+        options: [["Windows 10 version 1809 or newer", "10.0.17763"], ["Windows 11 version 22H2 or newer", "10.0.22621"]],
+      },
+      { section: "Linux", platform: "linux", help: "Choose native AppImage architectures and independent glibc baselines." },
+      {
+        name: "Linux architectures",
+        platform: "linux",
+        label: "Linux architecture targets",
+        multi: true,
+        value: String(p["Linux architectures"] || "x64;arm64").split(";"),
+        options: [["Intel/AMD 64-bit (x86_64)", "x64"], ["ARM 64-bit (aarch64)", "arm64"]],
+      },
+      {
+        name: "Minimum Linux x64",
+        platform: "linux",
+        label: "Minimum Linux version / build baseline (x64)",
+        value: p["Minimum Linux x64"] || p["Minimum Linux"] || "ubuntu-22.04",
+        options: [["Ubuntu 22.04 · glibc 2.35 (broadest support)", "ubuntu-22.04"], ["Ubuntu 24.04 · glibc 2.39", "ubuntu-24.04"]],
+      },
+      {
+        name: "Minimum Linux ARM64",
+        platform: "linux",
+        label: "Minimum Linux version / build baseline (ARM64)",
+        value: p["Minimum Linux ARM64"] || "ubuntu-24.04",
+        options: [["Ubuntu 22.04 · glibc 2.35", "ubuntu-22.04"], ["Ubuntu 24.04 · glibc 2.39 (standard ARM64 baseline)", "ubuntu-24.04"]],
+      },
+      {
+        platform: "linux",
+        notice: "Linux uses architecture-specific AppImages. x64 defaults to Ubuntu 22.04 and ARM64 to Ubuntu 24.04; each selection controls its AppImage build baseline. The pinned Qt/WebEngine desktop build does not support 32-bit Linux.",
       },
       {
         name: "Minimum core version",

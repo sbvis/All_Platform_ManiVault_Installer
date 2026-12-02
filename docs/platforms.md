@@ -10,15 +10,15 @@ The existing universal Qt kit, dependency recipes, native build stages, and DMG 
 
 ## Windows
 
-Open `Start.cmd` from Explorer or a terminal. Install Visual Studio Build Tools with the **Desktop development with C++** workload, CMake, Ninja, and NSIS. A developer terminal is optional: the backend discovers Visual Studio with `vswhere`, matches its installed version to CMake's generators, and targets x64. An already configured compiler terminal uses Ninja.
+Open `Start.cmd` from Explorer or a terminal. Install Visual Studio Build Tools with the **Desktop development with C++** workload, CMake, Ninja, and NSIS. A developer terminal is optional: the backend discovers Visual Studio with `vswhere`, matches its installed version to CMake's generators, and targets the native x64 or ARM64 architecture. An already configured compiler terminal uses Ninja.
 
 Windows uses `Scripts/python.exe`, native file locking, `windeployqt.exe`, and CPack's NSIS generator. Stop commands use `taskkill`, not Unix `kill`. A dedicated real directory at the checkout root shortens deep Qt/Chromium build paths while keeping source and build paths on the same drive; it persists to reuse build files and is ignored by Git. Package and source versions remain pinned; selected static libraries use the dynamic MSVC runtime for compatibility with Qt.
 
-Windows 11 ARM64 can build/use the x64 application through emulation. Native Windows ARM64 Qt WebEngine is not claimed as supported by this pinned toolchain.
+Qt 6.10 supports Windows 10 version 1809 or newer, Windows 11, and Windows on ARM64. The profile selects x64 and/or ARM64 payloads; the packaging step puts them in one NSIS setup EXE and creates a Start menu shortcut for the native architecture. Both payloads are installed when both are selected. Windows 32-bit is not supported by the pinned Qt/WebEngine desktop configuration.
 
 ## Linux
 
-Use `sh Start.sh`. Ubuntu 24.04 is the native release-validation baseline. A typical prerequisite installation is:
+Use `sh Start.sh`. Build x64 release AppImages on Ubuntu 22.04 and ARM64 AppImages on Ubuntu 24.04 as the default compatibility baselines. Qt 6.10 requires glibc 2.34 or newer. A typical prerequisite installation is:
 
 ```sh
 sudo apt-get update
@@ -27,7 +27,7 @@ sudo apt-get install build-essential cmake ninja-build git pkg-config curl zip u
 
 The AppImage includes application/plug-in runtime libraries, Qt platform plug-ins, Qt WebEngine's helper process and resources, and customization files. Core system libraries such as glibc are excluded. The pinned AppImage tool is checksum-verified and extracted for packaging so the build host does not need FUSE. The output uses the host's architecture.
 
-AppImage portability still depends on the Linux baseline it was built against; compatibility with older distributions needs separate validation. DEB/RPM creation is not implemented by this backend.
+AppImage portability depends on the system libraries used at build time. Ubuntu 22.04/glibc 2.35 is the default x64 baseline and Ubuntu 24.04/glibc 2.39 is the default ARM64 baseline; the project profile can raise either baseline. Building on the selected release baseline supports distributions with that glibc version or newer. Older releases and 32-bit Linux are not supported. ARM64 Linux builds run natively on ARM64 hosts and are separate artifacts from x64. DEB/RPM creation is not implemented by this backend.
 
 ## Interface and configuration
 
@@ -39,4 +39,4 @@ Build/install folders are separated by host and architecture. Saved shared paths
 
 `Platform checks` runs tests on all three hosts. Its Windows/Linux jobs also resolve the complete pinned package graph without compiling it. `Native release validation` prepares dependencies on the native host and reuses vcpkg binary packages only when their ABI matches. Its manual run builds and packages the selected project on Windows, macOS, and Linux. Private source repositories require suitable Git credentials on those runners.
 
-The interface uses the build host, not the browser's operating system, for platform details. Mac profiles show their configured Intel/Apple silicon targets and minimum macOS version. Windows profiles show x64; Linux profiles show the native target architecture. The saved application version is shown on every host. Mac-only architecture, deployment-target, Qt-folder, and Vulkan SDK settings are hidden on other hosts, where vcpkg supplies the native packages. Folder actions use the host's file manager.
+Project settings expose architecture and minimum-OS choices for macOS, Windows, and Linux in the same editor. macOS keeps its existing universal build settings. Windows offers x64/ARM64 payloads and Windows 10 1809 or Windows 11 22H2 as the minimum; its CMake target version follows that selection, and packaging combines selected payloads into one setup EXE. Linux offers x64/ARM64 targets with independent Ubuntu 22.04/glibc 2.35 or Ubuntu 24.04/glibc 2.39 baselines; building on a newer glibc than the selected baseline is rejected. Linux output remains a standard architecture-specific AppImage, and the pinned Qt/WebEngine build does not support 32-bit desktop targets. On Windows and Linux, external libraries are prepared in Release mode regardless of the selected project build type; the core and plugins continue to use the selected Release, RelWithDebInfo, or Debug configuration. The project card shows the saved choices for the active host platform. Qt-folder and Vulkan SDK settings remain Mac-specific. Folder actions use the host's file manager.

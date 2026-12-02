@@ -17,7 +17,8 @@ def host(system: str | None = None) -> str:
 
 
 def architecture(machine: str | None = None) -> str:
-    value = (machine or platform.machine()).lower()
+    native_machine = os.environ.get('PROCESSOR_ARCHITEW6432') if machine is None and os.name == 'nt' else None
+    value = (machine or native_machine or platform.machine()).lower()
     if value in {'arm64', 'aarch64'}:
         return 'arm64'
     if value in {'x86_64', 'amd64', 'x64'}:
@@ -88,6 +89,7 @@ def choose_folder(prompt: str) -> str:
 
 
 def target_architecture(system: str | None = None) -> str:
-    # Pinned Qt WebEngine does not support Windows ARM64. Use x64 there,
-    # including on Windows 11 ARM64 systems that provide x64 emulation.
-    return 'x64' if (system or host()) == 'windows' else architecture()
+    # Native Qt 6.10 builds support Windows ARM64, including Qt WebEngine.
+    # Keep one native installer per architecture; Windows executables are not
+    # universal binaries like the macOS fat binaries.
+    return architecture()

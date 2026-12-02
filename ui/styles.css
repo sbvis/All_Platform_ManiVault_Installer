@@ -1077,6 +1077,12 @@ input[readonly] {
 }
 .form-section {
   grid-column: 1/-1;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  margin-top: 5px;
+}
+.form-section strong {
+  font-size: 13px;
 }
 .form-section span {
   display: block;
