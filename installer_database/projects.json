@@ -8,6 +8,12 @@
     "Core ref",
     "Architectures",
     "Minimum macOS",
+    "Windows architectures",
+    "Minimum Windows",
+    "Linux architectures",
+    "Minimum Linux",
+    "Minimum Linux x64",
+    "Minimum Linux ARM64",
     "Minimum core version",
     "Source root",
     "Build root",
@@ -48,7 +54,13 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": ""
+      "Core source directory": "",
+      "Windows architectures": "x64;arm64",
+      "Minimum Windows": "10.0.17763",
+      "Linux architectures": "x64;arm64",
+      "Minimum Linux": "ubuntu-22.04",
+      "Minimum Linux x64": "ubuntu-22.04",
+      "Minimum Linux ARM64": "ubuntu-24.04"
     },
     {
       "Profile ID": "cytosplore-viewer-master",
@@ -73,7 +85,13 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": "sources/cytosplore-viewer-master-clean/core"
+      "Core source directory": "sources/cytosplore-viewer-master-clean/core",
+      "Windows architectures": "x64;arm64",
+      "Minimum Windows": "10.0.17763",
+      "Linux architectures": "x64;arm64",
+      "Minimum Linux": "ubuntu-22.04",
+      "Minimum Linux x64": "ubuntu-22.04",
+      "Minimum Linux ARM64": "ubuntu-24.04"
     },
     {
       "Profile ID": "cytosplore-patchseq-100",
@@ -98,7 +116,13 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": ""
+      "Core source directory": "",
+      "Windows architectures": "x64;arm64",
+      "Minimum Windows": "10.0.17763",
+      "Linux architectures": "x64;arm64",
+      "Minimum Linux": "ubuntu-22.04",
+      "Minimum Linux x64": "ubuntu-22.04",
+      "Minimum Linux ARM64": "ubuntu-24.04"
     },
     {
       "Profile ID": "cytosplore-patchseq-master",
@@ -123,7 +147,13 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": ""
+      "Core source directory": "",
+      "Windows architectures": "x64;arm64",
+      "Minimum Windows": "10.0.17763",
+      "Linux architectures": "x64;arm64",
+      "Minimum Linux": "ubuntu-22.04",
+      "Minimum Linux x64": "ubuntu-22.04",
+      "Minimum Linux ARM64": "ubuntu-24.04"
     },
     {
       "Profile ID": "cytosplore-viewer-500",
@@ -148,7 +178,13 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": ""
+      "Core source directory": "",
+      "Windows architectures": "x64;arm64",
+      "Minimum Windows": "10.0.17763",
+      "Linux architectures": "x64;arm64",
+      "Minimum Linux": "ubuntu-22.04",
+      "Minimum Linux x64": "ubuntu-22.04",
+      "Minimum Linux ARM64": "ubuntu-24.04"
     },
     {
       "Profile ID": "manivault-151",
@@ -173,7 +209,13 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": ""
+      "Core source directory": "",
+      "Windows architectures": "x64;arm64",
+      "Minimum Windows": "10.0.17763",
+      "Linux architectures": "x64;arm64",
+      "Minimum Linux": "ubuntu-22.04",
+      "Minimum Linux x64": "ubuntu-22.04",
+      "Minimum Linux ARM64": "ubuntu-24.04"
     },
     {
       "Profile ID": "manivault-master",
@@ -198,7 +240,13 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": ""
+      "Core source directory": "",
+      "Windows architectures": "x64;arm64",
+      "Minimum Windows": "10.0.17763",
+      "Linux architectures": "x64;arm64",
+      "Minimum Linux": "ubuntu-22.04",
+      "Minimum Linux x64": "ubuntu-22.04",
+      "Minimum Linux ARM64": "ubuntu-24.04"
     },
     {
       "Profile ID": "cytosplore-evoviewer",
@@ -223,7 +271,13 @@
       "Qt directory": "libraries/qt/6.10.3/macos",
       "Vulkan SDK version": "1.4.350.0",
       "Vulkan SDK directory": "",
-      "Core source directory": ""
+      "Core source directory": "",
+      "Windows architectures": "x64;arm64",
+      "Minimum Windows": "10.0.17763",
+      "Linux architectures": "x64;arm64",
+      "Minimum Linux": "ubuntu-22.04",
+      "Minimum Linux x64": "ubuntu-22.04",
+      "Minimum Linux ARM64": "ubuntu-24.04"
     }
   ]
 }

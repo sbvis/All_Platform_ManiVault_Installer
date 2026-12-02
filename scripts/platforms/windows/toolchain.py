@@ -13,14 +13,19 @@ def vswhere():
     return found or (str(candidate) if candidate.is_file() else None)
 
 
-def generator():
-    if shutil.which('cl'):
+def generator(architecture='x64', force_visual_studio=False):
+    target = {'x64': 'x64', 'arm64': 'ARM64'}.get(architecture)
+    if target is None:
+        raise ValueError(f'Unsupported Windows target architecture: {architecture}')
+    if shutil.which('cl') and not force_visual_studio:
         return ['-G', 'Ninja']
     tool = vswhere()
     if not tool:
         raise RuntimeError('Install Visual Studio Build Tools with Desktop development with C++.')
-    result = subprocess.run([tool, '-latest', '-products', '*', '-requires',
-        'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-format', 'json'], capture_output=True, text=True, check=True)
+    component = ('Microsoft.VisualStudio.Component.VC.Tools.ARM64' if architecture == 'arm64'
+                 else 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64')
+    result = subprocess.run([tool, '-latest', '-products', '*', '-requires', component,
+        '-format', 'json'], capture_output=True, text=True, check=True)
     installs = json.loads(result.stdout)
     if not installs:
         raise RuntimeError('Visual Studio is installed, but its C++ build tools are missing.')
@@ -29,7 +34,7 @@ def generator():
     match = re.search(r'Visual Studio ' + re.escape(major) + r' \d{4}', help_text)
     if not match:
         raise RuntimeError('Update CMake to support the installed Visual Studio version.')
-    return ['-G', match[0], '-A', 'x64']
+    return ['-G', match[0], '-A', target]
 
 
 def nsis():

@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04, macos-15]
+        os: [windows-2022, ubuntu-22.04, ubuntu-24.04-arm, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
     steps:
@@ -82,9 +82,9 @@ jobs:
           path: |
             libraries/native/*/binary-cache
             libraries/.vcpkg/binary-cache
-          key: ${{ runner.os }}-native-vcpkg-${{ hashFiles('installer_database/dependencies.json', 'scripts/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-native-vcpkg-${{ hashFiles('installer_database/dependencies.json', 'scripts/**') }}
           restore-keys: |
-            ${{ runner.os }}-native-vcpkg-
+            ${{ runner.os }}-${{ runner.arch }}-native-vcpkg-
       - name: Compile pinned dependencies on this native host
         if: github.event_name != 'workflow_dispatch'
         run: python scripts/installer_engine.py dependencies cytosplore-viewer-2026 --dependency-mode if-missing --jobs 2
@@ -99,19 +99,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success() && github.event_name == 'workflow_dispatch'
         with:
-          name: candidate-${{ runner.os }}
+          name: candidate-${{ runner.os }}-${{ runner.arch }}
           path: application/*
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: logs-${{ runner.os }}
+          name: logs-${{ runner.os }}-${{ runner.arch }}
           path: installer_database/local/run_output/*
   release-ready:
     if: github.event_name == 'workflow_dispatch' && success()
     needs: [release]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
         with:

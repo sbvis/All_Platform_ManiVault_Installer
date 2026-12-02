@@ -123,25 +123,38 @@ def native_manifest(entries: list[dict], system: str, qt_version: str, baseline:
             'dependencies': specs, 'overrides': overrides}
 
 
-def native_triplet(system: str) -> str:
-    return 'mv-native-' + target_architecture(system) + '-' + system
+def native_triplet(system: str, architecture_name: str | None = None) -> str:
+    return 'mv-native-' + (architecture_name or target_architecture(system)) + '-' + system
+
+
+def native_host_triplet(system: str, architecture_name: str | None = None) -> str:
+    return 'mv-host-' + (architecture_name or target_architecture(system)) + '-' + system
 
 
 class Backend(WindowsPackaging, LinuxPackaging):
-    def __init__(self, context: dict, system: str | None = None, dry_run: bool = False):
+    def __init__(self, context: dict, system: str | None = None, dry_run: bool = False, architecture_name: str | None = None):
         self.root = ROOT
         self.context, self.system, self.dry_run = context, system or host(), dry_run
         self.project = context['project']
         self.profile = context.get('profile') or self.project.get('Profile ID', 'workspace')
         self.configuration = self.project.get('Build type') or 'Release'
-        self.arch = target_architecture(self.system)
+        architecture_field = {'windows': 'Windows architectures', 'linux': 'Linux architectures'}.get(self.system)
+        selected_architectures = [value.strip() for value in (self.project.get(architecture_field) or 'x64;arm64').split(';') if value.strip()] if architecture_field else []
+        native_arch = target_architecture(self.system)
+        self.arch = architecture_name or (selected_architectures[0] if self.system == 'windows' and len(selected_architectures) == 1 else native_arch)
+        if architecture_field and self.arch not in selected_architectures:
+            raise ValueError(f'Include this computer\'s {native_arch} architecture in {architecture_field} to build on it.')
+        if self.system == 'linux' and self.arch != native_arch:
+            raise ValueError('Linux targets must be built on a matching native architecture. Use a matching x64 or ARM64 Linux computer.')
         self.tag = self.system + '-' + self.arch
         self.build = resolve(self.project.get('Build root', ''), ROOT / 'builds' / self.profile) / self.tag
         self.install = resolve(self.project.get('Install directory', ''), ROOT / 'builds' / self.profile / 'install') / self.tag
         self.source = resolve(self.project.get('Source root', ''), ROOT / 'sources' / self.profile)
         self.output = resolve(self.project.get('DMG output directory', ''), ROOT / 'application')
         self.state = ROOT / 'libraries/native' / self.tag
-        self.triplet = native_triplet(self.system)
+        self.triplet = native_triplet(self.system, self.arch)
+        self.host_arch = architecture()
+        self.host_triplet = native_host_triplet(self.system, self.host_arch)
         self.prefix = self.state / 'installed' / self.triplet
         self.hdi = self.state / 'hdilib'
         self.env = os.environ.copy()
@@ -163,10 +176,24 @@ class Backend(WindowsPackaging, LinuxPackaging):
         if self.system == 'windows':
             from scripts.platforms.windows.toolchain import generator, nsis
             try:
-                generator()
+                generator(self.arch, force_visual_studio=self.arch != architecture())
                 nsis()
             except RuntimeError as exc:
                 missing.append(str(exc))
+        elif self.system == 'linux':
+            if not shutil.which('c++'):
+                missing.append('C++ compiler (GCC or Clang)')
+            baseline_field = 'Minimum Linux ARM64' if self.arch == 'arm64' else 'Minimum Linux x64'
+            default_baseline = 'ubuntu-24.04' if self.arch == 'arm64' else 'ubuntu-22.04'
+            target_baseline = self.project.get(baseline_field) or self.project.get('Minimum Linux') or default_baseline
+            target_glibc = {'ubuntu-22.04': (2, 35), 'ubuntu-24.04': (2, 39)}[target_baseline]
+            try:
+                libc = os.confstr('CS_GNU_LIBC_VERSION').split()[1]
+                current_glibc = tuple(int(part) for part in libc.split('.')[:2])
+                if current_glibc > target_glibc:
+                    missing.append(f'build on Ubuntu {target_baseline.removeprefix("ubuntu-")} or select a newer Linux baseline (host glibc is {libc})')
+            except (AttributeError, OSError, IndexError, ValueError):
+                missing.append('a glibc-based Linux host is required for the selected AppImage targets')
         elif not shutil.which('c++'):
             missing.append('C++ compiler (GCC or Clang)')
         if missing:
@@ -192,9 +219,7 @@ class Backend(WindowsPackaging, LinuxPackaging):
             for entry in entries: print(f'Prepare {entry["name"]} {entry["version"]}')
             return
         if mode == 'skip':
-            if self.configuration == 'Debug' and not (self.prefix / 'debug/lib').is_dir():
-                raise RuntimeError('Prepare dependencies for the Debug configuration before skipping builds.')
-            missing = [e['name'] for e in entries if not installed_entry(e, manifest_data(manifest)['dependencies'], ROOT, self.system)]
+            missing = [e['name'] for e in entries if not installed_entry(e, manifest_data(manifest)['dependencies'], ROOT, self.system, self.arch)]
             if missing: raise RuntimeError('Prepare dependencies first: ' + ', '.join(missing))
             return
         self.check()
@@ -219,20 +244,28 @@ class Backend(WindowsPackaging, LinuxPackaging):
         triplets = self.state / 'triplets'
         triplets.mkdir(exist_ok=True)
         static = sorted({port for entry in entries if entry.get('linkage') == 'static' for port in PORTS.get(entry['name'], [])})
-        triplet_text = 'set(VCPKG_TARGET_ARCHITECTURE ' + self.arch + ')\nset(VCPKG_CRT_LINKAGE dynamic)\nset(VCPKG_LIBRARY_LINKAGE dynamic)\nset(VCPKG_CMAKE_CONFIGURE_OPTIONS -DCMAKE_POSITION_INDEPENDENT_CODE=ON)\n'
-        if self.configuration != 'Debug': triplet_text += 'set(VCPKG_BUILD_TYPE release)\n'
+        triplet_text = 'set(VCPKG_TARGET_ARCHITECTURE ' + self.arch + ')\nset(VCPKG_CRT_LINKAGE dynamic)\nset(VCPKG_LIBRARY_LINKAGE dynamic)\nset(VCPKG_CMAKE_CONFIGURE_OPTIONS -DCMAKE_POSITION_INDEPENDENT_CODE=ON)\nset(VCPKG_BUILD_TYPE release)\n'
         if self.system == 'linux': triplet_text += 'set(VCPKG_CMAKE_SYSTEM_NAME Linux)\n'
         if static:
             triplet_text += 'if(' + ' OR '.join('PORT STREQUAL "' + port + '"' for port in static) + ')\n set(VCPKG_LIBRARY_LINKAGE static)\nendif()\n'
         (triplets / (self.triplet + '.cmake')).write_text(triplet_text)
+        host_triplet_text = ('set(VCPKG_TARGET_ARCHITECTURE ' + self.host_arch + ')\n'
+            'set(VCPKG_CRT_LINKAGE dynamic)\n'
+            'set(VCPKG_LIBRARY_LINKAGE dynamic)\n'
+            'set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DCMAKE_POSITION_INDEPENDENT_CODE=ON)\n'
+            'set(VCPKG_BUILD_TYPE release)\n')
+        if self.system == 'linux': host_triplet_text += 'set(VCPKG_CMAKE_SYSTEM_NAME Linux)\n'
+        (triplets / (self.host_triplet + '.cmake')).write_text(host_triplet_text)
         command = [binary, 'install', '--triplet=' + self.triplet, '--x-manifest-root=' + str(self.state),
-                   '--x-install-root=' + str(self.state / 'installed'), '--overlay-ports=' + str(overlays), '--overlay-triplets=' + str(triplets)]
+                   '--host-triplet=' + self.host_triplet, '--x-install-root=' + str(self.state / 'installed'),
+                   '--overlay-ports=' + str(overlays), '--overlay-triplets=' + str(triplets)]
         if resolve_only:
             self.run([*command, '--dry-run'])
             return
         if mode == 'always':
             self.run([binary, 'remove', '--classic', '--recurse', '--x-install-root=' + str(self.state / 'installed'), '--overlay-triplets=' + str(self.state / 'triplets'),
-                      *[str(x['name'] if isinstance(x, dict) else x) + ':' + self.triplet for x in wanted['dependencies']]])
+                      *[str(x['name'] if isinstance(x, dict) else x) + ':' + triplet
+                        for triplet in {self.triplet, self.host_triplet} for x in wanted['dependencies']]])
             command.append('--no-binarycaching')
         if self.system == 'windows':
             from scripts.platforms.windows.workspace import short_build_paths
@@ -240,14 +273,16 @@ class Backend(WindowsPackaging, LinuxPackaging):
                 self.run([*command, *paths])
         else:
             self.run(command)
-        if any(e['name'] == 'hdilib-vulkan' and (mode == 'always' or not installed_entry(e, all_entries, ROOT, self.system)) for e in entries):
+        if any(e['name'] == 'hdilib-vulkan' and (mode == 'always' or not installed_entry(e, all_entries, ROOT, self.system, self.arch)) for e in entries):
             self.build_hdilib(entries)
         # Save checkout-relative verification locations; copies of this repo never inherit readiness.
         all_entries = manifest_data(manifest)['dependencies']
         receipt_file = self.state / 'prepared.json'
         saved = json.loads(receipt_file.read_text()) if receipt_file.exists() else {}
         for entry in entries:
-            saved[entry['name']] = {'identity': identity(entry, all_entries), 'version': entry['version'], 'qt_version': self.project.get('Qt version', '6.10.3')}
+            saved[entry['name']] = {'identity': identity(entry, all_entries), 'version': entry['version'],
+                                    'qt_version': self.project.get('Qt version', '6.10.3'),
+                                    'library_build_type': 'Release'}
         from installer_runtime.common.database import _write_json
         _write_json(receipt_file, saved)
         _write_json(requested_file, requested)
@@ -334,7 +369,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
         entries = manifest_data(manifest)['dependencies']
         entry = next((e for e in entries if e['name'] == name), None)
         if entry is None: raise ValueError('Library is no longer registered.')
-        users = [e['name'] for e in entries if name in e.get('requires', []) and installed_entry(e, entries, ROOT, self.system)]
+        users = [e['name'] for e in entries if name in e.get('requires', []) and installed_entry(e, entries, ROOT, self.system, self.arch)]
         if users: raise ValueError('Uninstall these dependent libraries first: ' + ', '.join(users))
         receipt = self.state / 'prepared.json'
         saved = json.loads(receipt.read_text()) if receipt.exists() else {}
@@ -367,15 +402,21 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             _write_json(manifest_file, data)
         print('Uninstalled ' + name + ': installed package files deleted; download and build caches retained.')
 
-    def cmake_options(self, prefix: Path) -> list:
+    def cmake_options(self, prefix: Path, build_type: str | None = None) -> list:
         vcpkg = ROOT / 'libraries/.tools/vcpkg/scripts/buildsystems/vcpkg.cmake'
         options = [f'-DCMAKE_TOOLCHAIN_FILE={vcpkg}', '-DVCPKG_MANIFEST_MODE=OFF',
             f'-DVCPKG_INSTALLED_DIR={self.state / "installed"}', f'-DVCPKG_TARGET_TRIPLET={self.triplet}',
-            f'-DCMAKE_INSTALL_PREFIX={prefix}', f'-DCMAKE_BUILD_TYPE={self.configuration}',
+            f'-DCMAKE_INSTALL_PREFIX={prefix}', f'-DCMAKE_BUILD_TYPE={build_type or self.configuration}',
             f'-DCMAKE_PREFIX_PATH={self.prefix};{self.hdi};{self.install}',
-            '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON', '-DMV_WARNINGS_AS_ERRORS=OFF']
+            '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON', '-DMV_WARNINGS_AS_ERRORS=OFF',
+            '-DVCPKG_HOST_TRIPLET=' + self.host_triplet]
         sdk = os.environ.get('VULKAN_SDK')
         if sdk: options.append('-DVulkan_ROOT=' + sdk)
+        if self.system == 'windows':
+            options.append('-DCMAKE_SYSTEM_VERSION=' + (self.project.get('Minimum Windows') or '10.0.17763'))
+            # Keep all project configurations ABI-compatible with Release-only
+            # vcpkg libraries while retaining Debug symbols and optimization settings.
+            options.append('-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL')
         pins = ROOT / 'installer_database/source_pins.json'
         if pins.is_file():
             for entry in json.loads(pins.read_text())['dependencies']:
@@ -385,22 +426,37 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                     options.append('-D' + variable + '=' + str(source))
         return options
 
-    def configure_build(self, source: Path, build: Path, prefix: Path, extra: list | None = None):
+    def configure_build(self, source: Path, build: Path, prefix: Path, extra: list | None = None,
+                        build_type: str | None = None):
         if self.system == 'windows':
             from scripts.platforms.windows.toolchain import generator as windows_generator
-            generator = windows_generator() if not self.dry_run else ['-G', 'Visual Studio (detected)', '-A', 'x64']
+            generator = windows_generator(self.arch, force_visual_studio=self.arch != architecture()) if not self.dry_run else ['-G', 'Visual Studio (detected)', '-A', {'x64': 'x64', 'arm64': 'ARM64'}[self.arch]]
         else:
             generator = ['-G', 'Ninja']
-        self.run(['cmake', '-S', source, '-B', build, *generator, *self.cmake_options(prefix), *(extra or [])])
-        self.run(['cmake', '--build', build, '--config', self.configuration, '--parallel', self.env['CMAKE_BUILD_PARALLEL_LEVEL']])
-        self.run(['cmake', '--install', build, '--config', self.configuration])
+        configuration = build_type or self.configuration
+        self.run(['cmake', '-S', source, '-B', build, *generator, *self.cmake_options(prefix, configuration), *(extra or [])])
+        self.run(['cmake', '--build', build, '--config', configuration, '--parallel', self.env['CMAKE_BUILD_PARALLEL_LEVEL']])
+        self.run(['cmake', '--install', build, '--config', configuration])
+
+    def release_runtime_for_plugins(self):
+        helper = self.install / 'cmake/mv/mv_project_defaults.cmake'
+        if not helper.is_file():
+            raise RuntimeError('The installed ManiVault CMake defaults are missing; plugin runtime compatibility cannot be ensured.')
+        text = helper.read_text(encoding='utf-8')
+        debug_runtime = 'set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL" CACHE STRING "" FORCE)'
+        release_runtime = 'set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL" CACHE STRING "" FORCE)'
+        if debug_runtime in text:
+            helper.write_text(text.replace(debug_runtime, release_runtime), encoding='utf-8')
+        elif release_runtime not in text:
+            raise RuntimeError('The installed ManiVault MSVC runtime rule changed; update the Release-only dependency compatibility patch.')
 
     def build_hdilib(self, entries: list[dict]):
         entry = next(e for e in entries if e['name'] == 'hdilib-vulkan')
         source = self.hdi_source(entry)
         self.configure_build(source, self.state / 'build-hdilib', self.hdi,
             ['-DUSE_VULKAN_KOMPUTE=ON', '-DSUPPORT_LIBS_INSTALL=OFF', '-DHDILib_BUILD_TESTS=OFF',
-             '-DENABLE_TESTS=OFF', '-DHDILib_ENABLE_PID=ON', '-DVCPKG_OVERLAY_PORTS=' + str(self.state / 'ports')])
+             '-DENABLE_TESTS=OFF', '-DHDILib_ENABLE_PID=ON', '-DVCPKG_OVERLAY_PORTS=' + str(self.state / 'ports')],
+            build_type='Release')
 
     def build_project(self, clean: bool = False):
         if not self.dry_run:
@@ -438,6 +494,8 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             self.configure_build(source, build_directory, self.install,
                 ['-DMV_INSTALL_DIR=' + str(self.install), '-DManiVault_DIR=' + str(self.install / 'cmake/mv'),
                  '-DQt6_DIR=' + str(self.prefix / 'share/Qt6'), '-DHDILib_DIR=' + str(self.hdi / 'lib/cmake/HDILib')])
+            if self.system == 'windows' and repo.get('Group') == 'core':
+                self.release_runtime_for_plugins()
 
     def runtime(self) -> tuple[Path, Path]:
         runtime = self.install / self.configuration
@@ -448,21 +506,35 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
 
     def package(self):
         if self.dry_run:
-            print(f'Would deploy Qt and package {self.profile} as ' + ('a Windows setup EXE' if self.system == 'windows' else 'a Linux AppImage'))
+            if self.system == 'windows':
+                targets = [value.strip() for value in (self.project.get('Windows architectures') or 'x64;arm64').split(';') if value.strip()]
+                print(f'Would deploy {", ".join(targets)} and package {self.profile} as one universal Windows setup EXE')
+            else:
+                print(f'Would deploy Qt and package {self.profile} as a {self.arch} Linux AppImage')
             return
-        runtime, executable = self.runtime()
-        stage = self.build / 'installer-stage'
-        if stage.exists(): shutil.rmtree(stage)
-        shutil.copytree(runtime, stage, ignore=shutil.ignore_patterns('include', '*.a', '*.lib', '*.pdb'))
-        self.customization(stage)
         self.output.mkdir(parents=True, exist_ok=True)
         if self.system == 'windows':
-            deploy = next(self.prefix.rglob('windeployqt.exe'), None)
-            if deploy is None: raise RuntimeError('Qt deployment tool is missing; prepare dependencies first.')
-            self.run([deploy, '--debug' if self.configuration == 'Debug' else '--release', '--compiler-runtime', '--dir', stage, stage / executable.name])
-            self.runtime_dependencies(stage, executable.name)
-            self.windows_package(stage, executable.name)
+            targets = [value.strip() for value in (self.project.get('Windows architectures') or 'x64;arm64').split(';') if value.strip()]
+            payloads = {}
+            for arch in targets:
+                backend = Backend(self.context, system='windows', architecture_name=arch)
+                runtime, executable = backend.runtime()
+                stage = backend.build / 'installer-stage'
+                if stage.exists(): shutil.rmtree(stage)
+                shutil.copytree(runtime, stage, ignore=shutil.ignore_patterns('include', '*.a', '*.lib', '*.pdb'))
+                backend.customization(stage)
+                deploy = next(backend.prefix.rglob('windeployqt.exe'), None)
+                if deploy is None: raise RuntimeError(f'Qt deployment tool is missing for {arch}; prepare its dependencies first.')
+                backend.run([deploy, '--debug' if self.configuration == 'Debug' else '--release', '--compiler-runtime', '--dir', stage, stage / executable.name])
+                backend.runtime_dependencies(stage, executable.name)
+                payloads[arch] = (stage, executable.name)
+            self.windows_package(payloads)
         else:
+            runtime, executable = self.runtime()
+            stage = self.build / 'installer-stage'
+            if stage.exists(): shutil.rmtree(stage)
+            shutil.copytree(runtime, stage, ignore=shutil.ignore_patterns('include', '*.a', '*.lib', '*.pdb'))
+            self.customization(stage)
             self.linux_package(stage, executable.name)
 
     def customization(self, stage: Path):
@@ -507,20 +579,23 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
 
 
 
-def present_entry(entry: dict, root: Path = ROOT, system: str | None = None) -> bool:
-    tag = (system or host()) + '-' + target_architecture(system or host())
+def present_entry(entry: dict, root: Path = ROOT, system: str | None = None,
+                  architecture_name: str | None = None) -> bool:
+    tag = (system or host()) + '-' + (architecture_name or target_architecture(system or host()))
     state = root / 'libraries/native' / tag
     receipt = state / 'prepared.json'
     return receipt.is_file() and entry['name'] in json.loads(receipt.read_text())
 
 
-def installed_entry(entry: dict, entries: list[dict], root: Path = ROOT, system: str | None = None) -> bool:
-    tag = (system or host()) + '-' + target_architecture(system or host())
+def installed_entry(entry: dict, entries: list[dict], root: Path = ROOT, system: str | None = None,
+                    architecture_name: str | None = None) -> bool:
+    tag = (system or host()) + '-' + (architecture_name or target_architecture(system or host()))
     state = root / 'libraries/native' / tag
     receipt = state / 'prepared.json'
     if not receipt.is_file(): return False
     saved = json.loads(receipt.read_text()).get(entry['name'], {})
-    triplet = native_triplet(system or host())
+    if saved.get('library_build_type') != 'Release': return False
+    triplet = native_triplet(system or host(), architecture_name)
     if not (state / 'installed' / triplet / 'share/Qt6/Qt6Config.cmake').is_file(): return False
     if entry['name'] == 'hdilib-vulkan' and not (state / 'hdilib/lib/cmake/HDILib/HDILibConfig.cmake').is_file(): return False
     ports = PORTS.get(entry['name'], []) if not (entry['name'] == 'cups' and (system or host()) == 'windows') else []
@@ -536,11 +611,12 @@ def main():
     parser.add_argument('--manifest', type=Path)
     parser.add_argument('--mode', choices=['skip', 'if-missing', 'always'], default='if-missing')
     parser.add_argument('--selected', default='')
+    parser.add_argument('--architecture', choices=['x64', 'arm64'])
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--clean', action='store_true')
     parser.add_argument('--resolve-only', action='store_true', help='Validate native vcpkg resolution without compiling packages')
     args = parser.parse_args()
-    backend = Backend(json.loads(args.context.read_text()), dry_run=args.dry_run)
+    backend = Backend(json.loads(args.context.read_text()), dry_run=args.dry_run, architecture_name=args.architecture)
     if backend.system == 'macos': raise ValueError('macOS continues to use the established universal backend.')
     if args.action == 'check': return backend.check()
     if args.action == 'dependencies':

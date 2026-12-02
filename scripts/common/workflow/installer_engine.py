@@ -24,7 +24,7 @@ from typing import Any
 
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
 sys.path.insert(0, str(ROOT))
-from installer_runtime.common.platform import host, process_tree
+from installer_runtime.common.platform import host, process_tree, target_architecture
 from installer_runtime.common.performance import automatic_jobs
 from installer_runtime.common.dependency_config import version_environment
 from installer_runtime.common.portable_paths import display_text, portable_path
@@ -147,6 +147,30 @@ def sync_repositories(
             )
             newly_cloned = True
         else:
+            head = subprocess.run(
+                ["git", "-C", str(folder), "rev-parse", "--verify", "HEAD"],
+                capture_output=True, text=True,
+            )
+            if head.returncode != 0:
+                staged = subprocess.run(
+                    ["git", "-C", str(folder), "ls-files", "--stage"],
+                    capture_output=True, text=True,
+                )
+                status = subprocess.run(
+                    ["git", "-C", str(folder), "status", "--porcelain", "--untracked-files=all"],
+                    capture_output=True, text=True,
+                )
+                working_files = [path for path in folder.iterdir() if path.name != ".git"]
+                if staged.returncode or staged.stdout.strip() or status.returncode or status.stdout.strip() or working_files:
+                    raise ValueError(
+                        f"Cannot recover {name}: Git HEAD is invalid and the checkout contains files or staged entries; "
+                        f"preserve them and choose a clean source root: {folder}"
+                    )
+                # Interrupted --no-checkout clones can retain remote refs but
+                # have no valid HEAD or working tree. Treat them like a fresh
+                # clone so the selected pinned ref is checked out below.
+                newly_cloned = True
+
             if not newly_cloned:
                 dirty_result = subprocess.run(
                     ["git", "-C", str(folder), "status", "--porcelain"],
@@ -460,13 +484,27 @@ def _handle_engine_stop(signum: int, _frame: Any) -> None:
 
 
 def workflow_stage(number, stage_logs, operation, *args, **kwargs):
+    started_at: dt.datetime | None = None
     def record(status):
+        nonlocal started_at
         message = f"[studio-stage:{number}:{status}]"
         emit(message, flush=True)
+        now = dt.datetime.now(dt.timezone.utc)
+        if status == "running":
+            started_at = now
+        stage_state = {"number": number, "status": status, "updated": now.isoformat(timespec="seconds")}
+        if started_at is not None:
+            stage_state["started"] = started_at.isoformat(timespec="seconds")
+            if status != "running":
+                elapsed = round((now - started_at).total_seconds())
+                stage_state["elapsed_seconds"] = elapsed
+                timing = f"[studio-stage-time:{number}:{elapsed}]"
+                emit(timing, flush=True)
+                stage_logs.append(("INFO", "workflow", timing))
         if LIVE_RUNTIME_DIR is not None:
             try:
                 temporary = LIVE_RUNTIME_DIR / 'stage.json.tmp'
-                temporary.write_text(json.dumps({'number': number, 'status': status}))
+                temporary.write_text(json.dumps(stage_state))
                 os.replace(temporary, LIVE_RUNTIME_DIR / 'stage.json')
             except OSError:
                 pass
@@ -482,6 +520,28 @@ def workflow_stage(number, stage_logs, operation, *args, **kwargs):
     except BaseException:
         record("failed")
         raise
+
+
+def record_target_progress(stage: int, target: str, status: str, completed: int, total: int,
+                           started: dt.datetime | None = None) -> None:
+    if LIVE_RUNTIME_DIR is None:
+        return
+    now = dt.datetime.now(dt.timezone.utc)
+    progress: dict[str, Any] = {
+        "stage": stage, "target": target, "status": status,
+        "completed": completed, "total": total,
+        "updated": now.isoformat(timespec="seconds"),
+    }
+    if started is not None:
+        progress["started"] = started.isoformat(timespec="seconds")
+        if status != "running":
+            progress["elapsed_seconds"] = round((now - started).total_seconds())
+    try:
+        temporary = LIVE_RUNTIME_DIR / "target-progress.json.tmp"
+        temporary.write_text(json.dumps(progress), encoding="utf-8")
+        os.replace(temporary, LIVE_RUNTIME_DIR / "target-progress.json")
+    except OSError:
+        pass
 
 
 def run_logged(command: list[str], *, cwd: Path, env: dict[str, str] | None, logs: list[tuple[str, str, str]], stage: str, continue_on_error: bool = False) -> int:
@@ -534,6 +594,23 @@ def run_logged(command: list[str], *, cwd: Path, env: dict[str, str] | None, log
     return code
 
 
+def native_architectures(project: dict[str, Any]) -> list[str]:
+    system = host()
+    if system == "macos":
+        return []
+    field = "Windows architectures" if system == "windows" else "Linux architectures"
+    selected = [value.strip() for value in str(project.get(field) or "x64;arm64").split(";") if value.strip()]
+    if not selected or set(selected) - {"x64", "arm64"}:
+        raise ValueError(f"{field} must select x64, ARM64, or both.")
+    if system == "linux":
+        native = target_architecture(system)
+        if native not in selected:
+            raise ValueError(f"Add the native Linux architecture ({native}) to {field} to build on this computer.")
+        # AppImages are architecture-specific; Linux targets are built on their native host.
+        return [native]
+    return selected
+
+
 def install_dependencies(dependency_path: Path, project: dict[str, Any], mode: str,
                          logs: list[tuple[str, str, str]], stage: str = "dependencies", selected: str = "") -> None:
     env = os.environ.copy()
@@ -556,9 +633,17 @@ def install_dependencies(dependency_path: Path, project: dict[str, Any], mode: s
     if host() != "macos":
         context = dependency_path.parent / "native-dependencies.json"
         context.write_text(json.dumps({"project": project, "profile": val(project, "Profile ID", "workspace")}))
-        run_logged([sys.executable, str(SCRIPTS / "common/native_backend.py"), "dependencies", "--context", str(context),
-                    "--manifest", str(dependency_path), "--mode", mode, *(["--selected", selected] if selected else [])],
-                   cwd=ROOT, env=env, logs=logs, stage=stage)
+        targets = native_architectures(project)
+        for index, arch in enumerate(targets):
+            target_started = dt.datetime.now(dt.timezone.utc)
+            record_target_progress(2, arch, "running", index, len(targets), target_started)
+            emit(f"Preparing external libraries for {arch} in Release mode.", flush=True)
+            run_logged([sys.executable, str(SCRIPTS / "common/native_backend.py"), "dependencies", "--context", str(context),
+                        "--manifest", str(dependency_path), "--mode", mode, "--architecture", arch,
+                        *(["--selected", selected] if selected else [])],
+                       cwd=ROOT, env=env, logs=logs, stage=f"{stage} ({arch})")
+            record_target_progress(2, arch, "completed", index + 1, len(targets), target_started)
+            emit(f"External libraries ready for {arch} (Release mode).", flush=True)
         return
     qt_version = val(project, "Qt version", "6.10.3")
     qt_dir = absolute(val(project, "Qt directory"), ROOT / "libraries" / "qt" / qt_version / "macos")
@@ -591,9 +676,16 @@ def build_project(env_file: Path, skip_clean: bool, logs: list[tuple[str, str, s
         env["DRY_RUN"] = "true"
 
     if host() != "macos":
-        run_logged([sys.executable, str(SCRIPTS / "common/native_backend.py"), "build", "--context", str(env_file.with_name("native-context.json")),
-                    *(["--dry-run"] if dry_run else []), *(["--clean"] if not skip_clean else [])],
-                   cwd=ROOT, env=env, logs=logs, stage="project build")
+        context = json.loads(env_file.with_name("native-context.json").read_text())
+        targets = native_architectures(context["project"])
+        for index, arch in enumerate(targets):
+            target_started = dt.datetime.now(dt.timezone.utc)
+            record_target_progress(4, arch, "running", index, len(targets), target_started)
+            emit(f"Building core and plugins for {arch} ({context['project'].get('Build type') or 'Release'} mode).", flush=True)
+            run_logged([sys.executable, str(SCRIPTS / "common/native_backend.py"), "build", "--context", str(env_file.with_name("native-context.json")),
+                        "--architecture", arch, *(["--dry-run"] if dry_run else []), *(["--clean"] if not skip_clean else [])],
+                       cwd=ROOT, env=env, logs=logs, stage=f"project build ({arch})")
+            record_target_progress(4, arch, "completed", index + 1, len(targets), target_started)
         return
     command = ["bash", str(SCRIPTS / "platforms/macos/pipeline" / "run_project_profile.sh"), str(env_file),
                "--skip-update", "--skip-repo-sync"]
@@ -656,13 +748,15 @@ def diagnose_project(profile: str, project: dict[str, Any], assets: list[dict[st
         if not ok: blockers += 1
 
     if host() != "macos":
-        from scripts.common.native_backend import Backend
+        from scripts.common.native_backend import Backend, installed_entry
         try:
-            Backend({"profile": profile, "project": project}).check()
-            from scripts.common.native_backend import installed_entry
+            arches = native_architectures(project)
+            for arch in arches:
+                Backend({"profile": profile, "project": project}, architecture_name=arch).check()
             entries = json.loads(dependency_path.read_text())["dependencies"]
             from installer_runtime.common.dependency_config import enabled_closure
-            missing = [item["name"] for item in enabled_closure(entries) if not installed_entry(item, entries, ROOT)]
+            missing = [f"{item['name']} ({arch})" for arch in arches for item in enabled_closure(entries)
+                       if not installed_entry(item, entries, ROOT, host(), arch)]
             report(not missing, "Native dependency packages", "Prepare dependencies: " + ", ".join(missing))
             for row in repos_for(profile, repo_rows):
                 source = absolute(val(project, "Source root"), ROOT / "sources" / profile) / val(row, "Repository")
@@ -946,7 +1040,8 @@ def main() -> int:
                         installed = {entry["name"] for entry in entries if any(path.exists() for path in output_paths(ROOT, entry))}
                     else:
                         from scripts.common.native_backend import present_entry
-                        installed = {entry["name"] for entry in entries if present_entry(entry, ROOT)}
+                        arches = native_architectures(project)
+                        installed = {entry["name"] for entry in entries if any(present_entry(entry, ROOT, host(), arch) for arch in arches)}
                     if dependency_order(entries, args.dependency, installed, "uninstall") != removal_names:
                         raise ValueError("Dependencies changed. Review the removal plan again before continuing.")
                 elif removal_names != [args.dependency]:
@@ -954,9 +1049,10 @@ def main() -> int:
                 emit("Uninstall order: " + " → ".join(removal_names), flush=True)
                 if host() != "macos" and args.dependency_kind == "recipe":
                     from scripts.common.native_backend import Backend
-                    backend = Backend({"project": project})
-                    for name in removal_names:
-                        backend.uninstall(name, dependency_path)
+                    for arch in native_architectures(project):
+                        backend = Backend({"project": project}, architecture_name=arch)
+                        for name in removal_names:
+                            backend.uninstall(name, dependency_path)
                 else:
                     from installer_runtime.common.dependency_actions import uninstall
                     entries = json.loads(dependency_path.read_text())["dependencies"]
@@ -995,7 +1091,8 @@ def main() -> int:
             if action in {"dependencies", "build", "full"}:
                 env = os.environ.copy(); env.update({"SCRIPTS_ROOT": str(SCRIPTS), "DEPENDENCY_MANIFEST_FILE": str(dependency_path), "ARCHS": val(project, "Architectures", "arm64;x86_64")})
                 if host() != "macos":
-                    run_logged([sys.executable, str(SCRIPTS / "common/native_backend.py"), "dependencies", "--context", str(env_file.with_name("native-context.json")), "--manifest", str(dependency_path), "--dry-run"], cwd=ROOT, env=env, logs=logs, stage="dependency preview")
+                    for arch in native_architectures(project):
+                        run_logged([sys.executable, str(SCRIPTS / "common/native_backend.py"), "dependencies", "--context", str(env_file.with_name("native-context.json")), "--manifest", str(dependency_path), "--architecture", arch, "--dry-run"], cwd=ROOT, env=env, logs=logs, stage=f"dependency preview ({arch})")
                 else:
                     run_logged([sys.executable, str(SCRIPTS / "common/dependencies" / "dependency_manager.py"), "--manifest", str(dependency_path), "--mode", args.dependency_mode or val(project, "Dependency mode", "if-missing"), "--dry-run"], cwd=ROOT, env=env, logs=logs, stage="dependency preview")
             if action in {"build", "full"}:

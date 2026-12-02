@@ -830,6 +830,35 @@ def mark_run_interrupted(run_id: str, reason: str, status: str = "interrupted") 
             workbook.close()
 
 
+def attach_live_stage_progress(live: dict[str, Any]) -> dict[str, Any]:
+    run_id = str(live.get("run_id") or "")
+    if not run_id:
+        return live
+    stage_file = ROOT / ".installer_runtime" / run_id / "stage.json"
+    try:
+        stage = json.loads(stage_file.read_text(encoding="utf-8"))
+        live["workflowStage"] = int(stage["number"])
+        live["workflowStageStatus"] = str(stage.get("status") or "")
+        live["workflowStageStarted"] = str(stage.get("started") or "")
+        elapsed = stage.get("elapsed_seconds")
+        if elapsed is None and live.get("active") and live["workflowStageStarted"]:
+            started = dt.datetime.fromisoformat(live["workflowStageStarted"].replace("Z", "+00:00"))
+            if started.tzinfo is None:
+                started = started.replace(tzinfo=dt.timezone.utc)
+            elapsed = max(0, int((dt.datetime.now(dt.timezone.utc) - started).total_seconds()))
+        live["workflowStageElapsedSeconds"] = elapsed
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    target_file = stage_file.with_name("target-progress.json")
+    try:
+        target_progress = json.loads(target_file.read_text(encoding="utf-8"))
+        if int(target_progress.get("stage", 0)) == int(live.get("workflowStage") or 0):
+            live["targetProgress"] = target_progress
+    except (OSError, ValueError, TypeError):
+        pass
+    return live
+
+
 def external_live_run() -> dict[str, Any] | None:
     startup_grace_seconds = 90
 
@@ -906,12 +935,18 @@ def external_live_run() -> dict[str, Any] | None:
             startup_pending = False
 
         live_log = runtime / "live.log"
+        run_output = ROOT / "installer_database/local/run_output" / f"{run_id}.log"
+        try:
+            if not live_log.is_file() or live_log.stat().st_size == 0:
+                live_log = run_output
+        except OSError:
+            live_log = run_output
         output: list[str] = []
         if live_log.is_file():
             try:
                 with live_log.open(encoding="utf-8", errors="replace") as stream:
                     output = list(deque(
-                        (line.rstrip() for line in stream if line.strip()), maxlen=30
+                        (line.rstrip() for line in stream if line.strip()), maxlen=120
                     ))
             except OSError:
                 output = []
@@ -920,12 +955,7 @@ def external_live_run() -> dict[str, Any] | None:
         if startup_pending:
             output = output[-29:] + ["Starting build engine…"]
 
-        try:
-            workflow_stage = int(json.loads((runtime / "stage.json").read_text())["number"])
-        except (OSError, ValueError, KeyError, TypeError):
-            workflow_stage = None
-        return {
-            "workflowStage": workflow_stage,
+        return attach_live_stage_progress({
             "run_id": run_id,
             "action": run.get("Action", "build"),
             "profile": run.get("Profile ID", ""),
@@ -934,7 +964,7 @@ def external_live_run() -> dict[str, Any] | None:
             "output": output,
             "active": process_alive,
             "external": True,
-        }
+        })
 
     return None
 
@@ -1349,9 +1379,41 @@ def update_project_settings(values: dict[str, Any]) -> None:
         raise ValueError("Choose Release, RelWithDebInfo, or Debug.")
     if str(values.get("Dependency mode", "")) not in {"if-missing", "always", "skip"}:
         raise ValueError("Choose a valid dependency handling option.")
-    architectures = [item.strip() for item in str(values.get("Architectures", "")).split(";") if item.strip()]
-    if not architectures or any(item not in {"arm64", "x86_64"} for item in architectures):
+    raw_architectures = values.get("Architectures", "")
+    if isinstance(raw_architectures, str):
+        try:
+            parsed_architectures = json.loads(raw_architectures)
+            raw_architectures = parsed_architectures if isinstance(parsed_architectures, list) else raw_architectures.split(";")
+        except json.JSONDecodeError:
+            raw_architectures = raw_architectures.split(";")
+    architectures = list(dict.fromkeys(str(item).strip() for item in raw_architectures if str(item).strip())) if isinstance(raw_architectures, list) else []
+    if not architectures or set(architectures) - {"arm64", "x86_64"}:
         raise ValueError("Architectures must use arm64, x86_64, or both separated with a semicolon.")
+    values["Architectures"] = ";".join(architectures)
+    def selected_architectures(name: str, default: str) -> list[str]:
+        raw = values.get(name, default)
+        if isinstance(raw, str):
+            try:
+                parsed = json.loads(raw)
+                raw = parsed if isinstance(parsed, list) else raw.split(";")
+            except json.JSONDecodeError:
+                raw = raw.split(";")
+        if not isinstance(raw, list):
+            raise ValueError(f"Choose one or more architectures for {name}.")
+        selected = list(dict.fromkeys(str(item).strip() for item in raw if str(item).strip()))
+        if not selected or set(selected) - {"x64", "arm64"}:
+            raise ValueError(f"{name} supports x64, ARM64, or both.")
+        values[name] = ";".join(selected)
+        return selected
+    selected_architectures("Windows architectures", "x64;arm64")
+    selected_architectures("Linux architectures", "x64;arm64")
+    if str(values.get("Minimum Windows", "10.0.17763")) not in {"10.0.17763", "10.0.22621"}:
+        raise ValueError("Choose Windows 10 version 1809 or Windows 11 version 22H2 as the minimum.")
+    for field, default in (("Minimum Linux x64", "ubuntu-22.04"), ("Minimum Linux ARM64", "ubuntu-24.04")):
+        value = str(values.get(field, default) or default)
+        if value not in {"ubuntu-22.04", "ubuntu-24.04"}:
+            raise ValueError(f"Choose Ubuntu 22.04 or Ubuntu 24.04 as the {field}.")
+        values[field] = value
     if not str(values.get("Display name", "")).strip():
         raise ValueError("Project name is required.")
     for key in ("Core source directory", "Qt directory", "Vulkan SDK directory"):
@@ -1361,7 +1423,8 @@ def update_project_settings(values: dict[str, Any]) -> None:
             if not path.is_relative_to(ROOT.resolve()):
                 raise ValueError(f"{key} must be relative to this checkout. Use VULKAN_SDK for an external SDK.")
             values[key] = path.relative_to(ROOT.resolve()).as_posix()
-    fields = ("Display name", "App version", "Architectures", "Minimum macOS", "Minimum core version", "Core source directory",
+    fields = ("Display name", "App version", "Architectures", "Minimum macOS", "Windows architectures", "Minimum Windows",
+              "Linux architectures", "Minimum Linux", "Minimum Linux x64", "Minimum Linux ARM64", "Minimum core version", "Core source directory",
               "Build type", "Repository base URL", "Dependency mode", "Customization folder", "Qt version",
               "Qt directory", "Vulkan SDK version", "Vulkan SDK directory")
     with DB_LOCK:
@@ -1369,6 +1432,11 @@ def update_project_settings(values: dict[str, Any]) -> None:
         try:
             sheet = workbook["Projects"]
             headers = {str(sheet.cell(1, col).value): col for col in range(1, sheet.max_column + 1)}
+            for name in fields:
+                if name not in headers:
+                    column = sheet.max_column + 1
+                    sheet.cell(1, column).value = name
+                    headers[name] = column
             profile_col = headers.get("Profile ID")
             row = next((index for index in range(2, sheet.max_row + 1)
                         if str(sheet.cell(index, profile_col).value) == profile), None)
@@ -1854,11 +1922,13 @@ class Handler(BaseHTTPRequestHandler):
                 live = {
                     "run_id": APP_STATE["run_id"], "action": APP_STATE["action"],
                     "profile": APP_STATE["profile"], "status": APP_STATE["status"],
-                    "started": APP_STATE["started"], "output": list(APP_STATE["output"])[-30:], "workflowStage": APP_STATE.get("workflowStage"),
+                    "started": APP_STATE["started"], "output": list(APP_STATE["output"])[-120:], "workflowStage": APP_STATE.get("workflowStage"),
                     "active": process_active, "paused": APP_STATE["paused"],
                 } if APP_STATE["run_id"] else None
             if live is None or not live["active"]:
                 live = external_live_run() or live
+            elif live:
+                live = attach_live_stage_progress(live)
             runs = read_rows("Runs")[-100:]
             query = parse_qs(urlparse(self.path).query)
             requested_run = query.get("run", [""])[0]

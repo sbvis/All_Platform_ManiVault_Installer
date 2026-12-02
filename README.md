@@ -5,10 +5,10 @@ One interface for preparing dependencies, building configured ManiVault projects
 | Platform | Launcher | Installer output |
 | --- | --- | --- |
 | macOS | `Start.command` | Universal Intel + Apple Silicon DMG |
-| Windows | `Start.cmd` | x64 setup EXE |
-| Linux | `Start.sh` | AppImage for the host architecture |
+| Windows | `Start.cmd` | One setup EXE with selected x64 and ARM64 payloads |
+| Linux | `Start.sh` | Architecture-specific x64 or ARM64 AppImage |
 
-The host is detected automatically. This creates native installers; it does not build a Windows installer on a Mac or a Mac installer on Linux. Windows x64 is used because the pinned Qt WebEngine does not support Windows ARM64; Windows 11 ARM64 can use its x64 emulation. Linux release validation targets Ubuntu 24.04.
+The host operating system is detected automatically. This creates native installers; it does not build a Windows installer on a Mac or a Mac installer on Linux. Windows creates one setup EXE containing the selected x64/ARM64 payloads. Linux uses standard AppImages, which are architecture-specific. The current Qt/WebEngine desktop stack does not support 32-bit Windows/Linux builds. Windows support starts at Windows 10 version 1809. Linux x64 defaults to Ubuntu 22.04 and ARM64 to Ubuntu 24.04 as their compatibility baselines; both can be selected in the project profile.
 
 ## Start
 
@@ -27,7 +27,7 @@ Install Visual Studio Build Tools with **Desktop development with C++**, plus CM
 .\Start.cmd
 ```
 
-The build backend discovers Visual Studio and builds the x64 application. Windows ARM64 can run the x64 build through Windows emulation; a native ARM64 installer is not supported by the pinned Qt WebEngine.
+The build backend discovers Visual Studio and builds the selected x64 and ARM64 payloads into one setup EXE. Install the Visual Studio C++ toolsets for the selected architectures. Windows 10 version 1809 and Windows 11 are supported Qt 6.10 targets. Windows 32-bit is not supported by the pinned Qt/WebEngine stack.
 
 ### macOS
 
@@ -48,7 +48,7 @@ macOS produces a universal Intel and Apple Silicon DMG. For projects that build 
 
 ### Linux
 
-The supported release-validation baseline is Ubuntu 24.04. Install the compiler, Python environment, Qt WebEngine, and Vulkan development prerequisites:
+Build Linux x64 release packages on Ubuntu 22.04 and ARM64 packages on Ubuntu 24.04 to keep each glibc baseline compatible with newer distributions. Install the compiler, Python environment, Qt WebEngine, and Vulkan development prerequisites:
 
 ```sh
 sudo apt-get update
@@ -61,7 +61,7 @@ Launch from the checkout with:
 sh Start.sh
 ```
 
-Linux creates an AppImage for the host architecture. AppImage compatibility with distributions older than the Ubuntu 24.04 build baseline needs separate validation.
+Linux creates an architecture-specific AppImage for the native x64 or ARM64 host. The default x64 baseline is Ubuntu 22.04/glibc 2.35; the default ARM64 baseline is Ubuntu 24.04/glibc 2.39. Qt 6.10 requires glibc 2.34 or newer. Older Linux distributions and 32-bit systems are outside the supported baseline.
 
 On all three systems the launcher starts the local web interface in your browser. To launch without opening a browser, add `--no-browser`; `--listen-port 58000` selects a port. A terminal launch with `python Start.py` also works when that Python is version 3.10 or newer.
 

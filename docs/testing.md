@@ -24,7 +24,7 @@ Fixtures verify orchestration and packaging inputs; they are not a substitute fo
 
 ## CI
 
-`.github/workflows/tests.yml` runs on macOS, Windows, and Ubuntu 24.04. Native package resolution runs on its own host rather than pretending the Mac is a Windows/Linux compiler.
+`.github/workflows/tests.yml` runs on macOS, Windows, and Ubuntu 22.04/24.04. Linux release packaging runs on native Ubuntu 22.04 x64 and Ubuntu 24.04 ARM64 hosts, matching the default architecture-specific glibc baselines. Native package resolution runs on its own host rather than pretending the Mac is a Windows/Linux compiler.
 
 `.github/workflows/native-release.yml` prepares the selected pinned dependency graph on the actual host for dependency-affecting pull requests, pushes to `master`, and weekly scheduled runs. It compiles packages that are not available in the ABI-checked binary cache. The manual release run prepares dependencies, checks setup, compiles the configured repositories, and packages a Windows setup EXE, macOS DMG, and Linux AppImage. Successful installers and failure logs are retained as artifacts. ABI-matched binary caches reduce subsequent run times.
 
