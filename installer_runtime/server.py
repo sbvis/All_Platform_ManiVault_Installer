@@ -1314,6 +1314,7 @@ def add_entry(payload: dict[str, Any]) -> None:
                     cloned = dict(template)
                     cloned.update({
                         "Profile ID": profile, "Display name": display_name, "App version": values["App version"],
+                        "Executable name": values.get("Executable name") or display_name,
                         "Source root": f"sources/{profile}", "Build root": f"builds/{profile}/build/{profile}",
                         "Install directory": f"builds/{profile}/install/{profile}",
                         "Install copy directory": f"builds/{profile}/installCopy/{profile}",
@@ -1416,6 +1417,12 @@ def update_project_settings(values: dict[str, Any]) -> None:
         values[field] = value
     if not str(values.get("Display name", "")).strip():
         raise ValueError("Project name is required.")
+    executable_name = str(values.get("Executable name") or values.get("Display name") or "").strip()
+    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]*[A-Za-z0-9_-]|[A-Za-z0-9]", executable_name)
+            or executable_name.endswith((".", " ")) or executable_name.lower().endswith((".exe", ".app"))
+            or executable_name.split(".", 1)[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}):
+        raise ValueError("Executable name must be a portable file name without an extension or path separators.")
+    values["Executable name"] = executable_name
     for key in ("Core source directory", "Qt directory", "Vulkan SDK directory"):
         raw = str(values.get(key) or "").strip()
         if raw and (Path(raw).is_absolute() or re.match(r"^[A-Za-z]:[\\/]", raw)):
@@ -1423,7 +1430,7 @@ def update_project_settings(values: dict[str, Any]) -> None:
             if not path.is_relative_to(ROOT.resolve()):
                 raise ValueError(f"{key} must be relative to this checkout. Use VULKAN_SDK for an external SDK.")
             values[key] = path.relative_to(ROOT.resolve()).as_posix()
-    fields = ("Display name", "App version", "Architectures", "Minimum macOS", "Windows architectures", "Minimum Windows",
+    fields = ("Display name", "Executable name", "App version", "Architectures", "Minimum macOS", "Windows architectures", "Minimum Windows",
               "Linux architectures", "Minimum Linux", "Minimum Linux x64", "Minimum Linux ARM64", "Minimum core version", "Core source directory",
               "Build type", "Repository base URL", "Dependency mode", "Customization folder", "Qt version",
               "Qt directory", "Vulkan SDK version", "Vulkan SDK directory")

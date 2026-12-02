@@ -72,6 +72,7 @@ def write_managed_profile(path: Path, project: dict[str, Any], repositories: lis
         raise ValueError("Cannot write a project profile without an ID")
     values = {
         "PROFILE_NAME": profile, "APP_NAME": project.get("App bundle", "ManiVault Studio.app"),
+        "EXECUTABLE_NAME": project.get("Executable name", project.get("Display name", profile)),
         "DISPLAY_NAME": project.get("Display name", profile),
         "APP_VERSION": project.get("App version", "1.0.0"), "BUILD_TYPE": project.get("Build type", "Release"),
         "ARCHS": project.get("Architectures", "arm64;x86_64"), "MIN_MACOS_VERSION": project.get("Minimum macOS", "12.0"),

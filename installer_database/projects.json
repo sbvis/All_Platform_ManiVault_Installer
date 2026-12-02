@@ -2,6 +2,7 @@
   "columns": [
     "Profile ID",
     "Display name",
+    "Executable name",
     "App bundle",
     "App version",
     "Build type",
