@@ -50,6 +50,7 @@ verify_qt() {
     local missing=0
     local binary
     local arch
+    local architectures
     local framework_binary
     local package
     local lipo_tool
@@ -83,14 +84,27 @@ verify_qt() {
             continue
         fi
 
+        if ! architectures="$("$lipo_tool" -archs "$framework_binary" 2>/dev/null)"; then
+            echo "Unable to inspect Qt $binary architectures" >&2
+            echo "  Framework binary: $framework_binary" >&2
+            file "$framework_binary" >&2 || true
+            "$lipo_tool" -info "$framework_binary" >&2 || true
+            missing=1
+            continue
+        fi
+
+        architectures=" $(printf '%s' "$architectures" | tr '[:space:]' ' ') "
         for arch in x86_64 arm64; do
-            if ! "$lipo_tool" -verify_arch "$arch" "$framework_binary" >/dev/null 2>&1; then
+            case "$architectures" in
+                *" $arch "*) ;;
+                *)
                 echo "Qt $binary is missing the $arch architecture" >&2
                 echo "  Framework binary: $framework_binary" >&2
                 file "$framework_binary" >&2 || true
                 "$lipo_tool" -info "$framework_binary" >&2 || true
                 missing=1
-            fi
+                ;;
+            esac
         done
     done
 
