@@ -41,7 +41,17 @@ fi
 exit 99
 ''')
             python.chmod(0o755)
-            for name, body in [('lipo', 'exit 0'), ('sleep', 'exit 0'), ('uname', 'echo Darwin')]:
+            lipo = tools / 'lipo'
+            lipo.write_text('''#!/bin/bash
+if [ "$1" = -archs ]; then
+    echo "${LIPO_ARCHS:-x86_64 arm64}"
+    exit 0
+fi
+if [ "$1" = -info ]; then exit 0; fi
+exit 1
+''')
+            lipo.chmod(0o755)
+            for name, body in [('sleep', 'exit 0'), ('uname', 'echo Darwin')]:
                 script = tools / name
                 script.write_text('#!/bin/bash\n' + body + '\n')
                 script.chmod(0o755)
@@ -70,6 +80,9 @@ exit 99
             python.write_text(python.read_text().replace(' qtcharts qtgraphs qt3d', ''))
             result = subprocess.run(command, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            result = subprocess.run(command, env=dict(env, LIPO_ARCHS='arm64'), capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Qt QtCore is missing the x86_64 architecture', result.stderr)
 
 
 
