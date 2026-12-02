@@ -22,6 +22,18 @@ class NativePlatformTests(unittest.TestCase):
         return {'profile': 'example', 'project': {'Profile ID': 'example', 'App version': '1.2.3',
             'Display name': 'Example App', 'Build type': 'Release'}, 'repositories': []}
 
+    def test_staged_executable_rename_preserves_binary_and_case_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory)
+            original = stage / 'ManiVault Studio.exe'
+            original.write_bytes(b'app payload')
+            renamed = native.rename_staged_executable(original, stage / 'Cytosplore Viewer.exe')
+            self.assertEqual(renamed.read_bytes(), b'app payload')
+            self.assertFalse(original.exists())
+            case_changed = native.rename_staged_executable(renamed, stage / 'cytosplore viewer.exe')
+            self.assertEqual(case_changed.name, 'cytosplore viewer.exe')
+            self.assertEqual(case_changed.read_bytes(), b'app payload')
+
     def test_host_and_commands_are_not_inferred_from_browser(self):
         self.assertEqual([host(x) for x in ['Darwin', 'Windows', 'Linux']], ['macos', 'windows', 'linux'])
         self.assertEqual(stop_command(42, 'Windows'), 'taskkill /PID 42 /T /F')
