@@ -13,13 +13,13 @@ spec.loader.exec_module(backend)
 
 
 class VcpkgBackendTests(unittest.TestCase):
-    def test_windows_spirv_tools_patch_applies_to_pinned_source(self):
+    def test_windows_spirv_tools_patch_applies_to_cmake_context(self):
         patch_file = ROOT / 'scripts/platforms/windows/patches/spirv-tools-msvc-respect-werror.patch'
         source = '\n' * 1177 + """\
 elseif(MSVC)
-  set(SPIRV_WARNINGS -D_CRT_SECURE_NO_WARNINGS -D_SCL_SECURE_NO_WARNINGS /wd4800 /wd4819 /wd4251 /wd4848 /W2 /WX)
+    set(SPIRV_WARNINGS -D_CRT_SECURE_NO_WARNINGS -D_SCL_SECURE_NO_WARNINGS /wd4800 /wd4819 /wd4251 /wd4848 /W2 /WX)
 
-  if(${SPIRV_WERROR})
+    if(${SPIRV_WERROR})
 """
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / 'CMakeLists.txt').write_text(source)
