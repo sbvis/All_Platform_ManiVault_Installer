@@ -35,7 +35,7 @@
     {
       "Profile ID": "cytosplore-viewer-2026",
       "Display name": "Cytosplore Viewer",
-      "Executable name": null,
+      "Executable name": "Cytosplore Viewer",
       "App bundle": "ManiVault Studio.app",
       "App version": "2026.0.0",
       "Build type": "Release",
@@ -67,7 +67,7 @@
     {
       "Profile ID": "cytosplore-viewer-master",
       "Display name": "Cytosplore Viewer Master",
-      "Executable name": null,
+      "Executable name": "Cytosplore Viewer Master",
       "App bundle": "ManiVault Studio.app",
       "App version": "1.0.0",
       "Build type": "Release",
@@ -99,7 +99,7 @@
     {
       "Profile ID": "cytosplore-patchseq-100",
       "Display name": "Cytosplore Patchseq",
-      "Executable name": null,
+      "Executable name": "Cytosplore Patchseq",
       "App bundle": "ManiVault Studio.app",
       "App version": "1.0.0",
       "Build type": "Release",
@@ -131,7 +131,7 @@
     {
       "Profile ID": "cytosplore-patchseq-master",
       "Display name": "Cytosplore Patchseq",
-      "Executable name": null,
+      "Executable name": "Cytosplore Patchseq",
       "App bundle": "ManiVault Studio.app",
       "App version": "1.0.0",
       "Build type": "Release",
@@ -163,7 +163,7 @@
     {
       "Profile ID": "cytosplore-viewer-500",
       "Display name": "Cytosplore Viewer",
-      "Executable name": null,
+      "Executable name": "Cytosplore Viewer",
       "App bundle": "ManiVault Studio.app",
       "App version": "5.0.0",
       "Build type": "Release",
@@ -195,7 +195,7 @@
     {
       "Profile ID": "manivault-151",
       "Display name": "ManiVault Studio",
-      "Executable name": null,
+      "Executable name": "ManiVault Studio",
       "App bundle": "ManiVault Studio.app",
       "App version": "1.5.1",
       "Build type": "Release",
@@ -227,7 +227,7 @@
     {
       "Profile ID": "manivault-master",
       "Display name": "ManiVault Studio",
-      "Executable name": null,
+      "Executable name": "ManiVault Studio",
       "App bundle": "ManiVault Studio.app",
       "App version": "1.4.2",
       "Build type": "Release",
