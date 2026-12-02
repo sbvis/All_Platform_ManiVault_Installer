@@ -55,6 +55,11 @@ verify_qt() {
 
     echo "Verifying Qt installation at $root"
 
+    if ! xcrun --find lipo >/dev/null 2>&1; then
+        echo "Xcode's lipo tool is unavailable; select/install the Xcode command line tools." >&2
+        return 1
+    fi
+
     if [ ! -f "$root/lib/cmake/Qt6/Qt6Config.cmake" ]; then
         echo "Qt6 CMake package is missing" >&2
         missing=1
@@ -77,8 +82,11 @@ verify_qt() {
         fi
 
         for arch in x86_64 arm64; do
-            if ! lipo -verify_arch "$arch" "$framework_binary" >/dev/null 2>&1; then
+            if ! xcrun lipo -verify_arch "$arch" "$framework_binary" >/dev/null 2>&1; then
                 echo "Qt $binary is missing the $arch architecture" >&2
+                echo "  Framework binary: $framework_binary" >&2
+                file "$framework_binary" >&2 || true
+                xcrun lipo -info "$framework_binary" >&2 || true
                 missing=1
             fi
         done
