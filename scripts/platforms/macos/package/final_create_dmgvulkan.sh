@@ -689,6 +689,53 @@ prepare_and_package_app() {
         echo "⚠️ Could not determine bundle executable path; running macdeployqt without explicit -executable hint"
     fi
     "$QT_BIN_DIR/macdeployqt" "${deploy_args[@]}" || { echo "❌ macdeployqt failed"; exit 1; }
+    # Keep the built target name internal to the build. Give the packaged app a
+    # profile-configured executable basename after Qt deployment, then stamp
+    # Info.plist before the app is code signed.
+    local configured_executable="${EXECUTABLE_NAME:-$VOLUME_NAME}"
+    local deployed_bundle_executable=""
+    deployed_bundle_executable=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app_contents/Info.plist" 2>/dev/null || true)
+    if [ -n "$deployed_bundle_executable" ] && [ -f "$app_contents/MacOS/$deployed_bundle_executable" ]; then
+        bundle_executable_path="$app_contents/MacOS/$deployed_bundle_executable"
+    else
+        bundle_executable_path=$(find "$app_contents/MacOS" -maxdepth 1 -type f -perm -111 -print -quit 2>/dev/null || true)
+    fi
+    [ -n "$bundle_executable_path" ] && [ -f "$bundle_executable_path" ] || {
+        echo "❌ Could not locate the main app executable after macdeployqt." >&2
+        exit 1
+    }
+    if [ -n "$configured_executable" ] && [ -n "$bundle_executable_path" ] && [ -f "$bundle_executable_path" ]; then
+        local renamed_executable_path="$app_contents/MacOS/$configured_executable"
+        if [ "$bundle_executable_path" != "$renamed_executable_path" ]; then
+            local source_executable_name target_executable_name
+            source_executable_name=$(basename "$bundle_executable_path")
+            target_executable_name=$(basename "$renamed_executable_path")
+            if [ "$(printf '%s' "$source_executable_name" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$target_executable_name" | tr '[:upper:]' '[:lower:]')" ]; then
+                local rename_temporary_path="$bundle_executable_path.rename-tmp"
+                [ ! -e "$rename_temporary_path" ] || { echo "❌ Temporary app executable path already exists: $rename_temporary_path" >&2; exit 1; }
+                mv "$bundle_executable_path" "$rename_temporary_path" && mv "$rename_temporary_path" "$renamed_executable_path" || { echo "❌ Could not rename the app executable." >&2; exit 1; }
+            else
+                [ ! -e "$renamed_executable_path" ] || { echo "❌ Target app executable already exists: $renamed_executable_path" >&2; exit 1; }
+                mv "$bundle_executable_path" "$renamed_executable_path" || { echo "❌ Could not rename the app executable." >&2; exit 1; }
+            fi
+        fi
+        set_bundle_plist_string() {
+            local key="$1" value="$2" plist="$app_contents/Info.plist"
+            plutil -replace "$key" -string "$value" "$plist" 2>/dev/null || \
+                plutil -insert "$key" -string "$value" "$plist" || return 1
+        }
+        set_bundle_plist_string CFBundleExecutable "$configured_executable" || {
+            echo "❌ Could not update CFBundleExecutable in the application bundle." >&2
+            exit 1
+        }
+        for plist_key in CFBundleName CFBundleDisplayName; do
+            set_bundle_plist_string "$plist_key" "$VOLUME_NAME" || {
+                    echo "❌ Could not update $plist_key in the application bundle." >&2
+                    exit 1
+                }
+        done
+        echo "🏷️  Application executable set to $configured_executable."
+    fi
     # macdeployqt may prune alias filenames even though ManiVault's main binary
     # links the versioned Advanced Docking Framework soname. Recreate the
     # required aliases after Qt deployment so the shipped app resolves the exact

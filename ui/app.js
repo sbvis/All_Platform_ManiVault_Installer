@@ -2592,6 +2592,14 @@ function editProjectSettings() {
         label: "Project name",
         value: p["Display name"],
       },
+      {
+        name: "Executable name",
+        label: "Executable name (without extension)",
+        value: p["Executable name"] || p["Display name"],
+      },
+      {
+        notice: "Used for the application executable on all platforms. Windows adds .exe; macOS and Linux use the name without an extension.",
+      },
       { name: "App version", label: "Version", value: p["App version"] },
       { section: "macOS", platform: "macos", help: "Universal app architecture and deployment target." },
       {

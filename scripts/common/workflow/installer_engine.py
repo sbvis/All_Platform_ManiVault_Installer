@@ -359,6 +359,7 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
     env_values = {
         "PROFILE_NAME": profile, "PROJECT_FOLDER_NAME": profile, "APP_VERSION": val(project, "App version", "1.0.0"),
         "APP_NAME": val(project, "App bundle", "ManiVault Studio.app"), "BUILD_TYPE": val(project, "Build type", "Release"),
+        "EXECUTABLE_NAME": val(project, "Executable name", val(project, "Display name", profile)),
         "CORE_BRANCH": val(project, "Core ref", "main"), "ARCHS": val(project, "Architectures", "arm64;x86_64"),
         "MIN_MACOS_VERSION": val(project, "Minimum macOS", "12.0"), "SOURCE_ROOT": str(source),
         "CORE_SOURCE_DIR": str(core_source), "BUILD_ROOT": str(build),

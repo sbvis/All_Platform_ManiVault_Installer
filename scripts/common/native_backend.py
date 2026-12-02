@@ -16,6 +16,7 @@ ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / "
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts/common/dependencies'))
 from installer_runtime.common.platform import host, architecture, target_architecture
+from installer_runtime.common.performance import automatic_jobs
 from installer_runtime.common.dependency_config import manifest_data, identity
 from vcpkg_backend import bootstrap, dependency_order
 from scripts.common.operation_lock import dependency_operation
@@ -32,6 +33,23 @@ QT_PORTS = ['qtbase', 'qtdeclarative', 'qtwebengine', 'qtwebchannel', 'qtpositio
 def resolve(value: str, default: Path) -> Path:
     path = Path(value).expanduser() if value else default
     return path if path.is_absolute() else ROOT / path
+
+
+def rename_staged_executable(source: Path, target: Path) -> Path:
+    """Rename one staged app binary, including case-only changes on Windows."""
+    if source.name == target.name:
+        return target
+    if source.name.casefold() == target.name.casefold():
+        temporary = source.with_name(source.name + ".rename-tmp")
+        if temporary.exists():
+            raise RuntimeError(f"Cannot rename the executable; temporary path already exists: {temporary.name}")
+        source.rename(temporary)
+        temporary.rename(target)
+    else:
+        if target.exists():
+            raise RuntimeError(f"Cannot rename the executable; target already exists: {target.name}")
+        source.rename(target)
+    return target
 
 
 def removable_packages(installed: Path, triplet: str, ports: list[str]):
@@ -158,7 +176,9 @@ class Backend(WindowsPackaging, LinuxPackaging):
         self.prefix = self.state / 'installed' / self.triplet
         self.hdi = self.state / 'hdilib'
         self.env = os.environ.copy()
-        self.env['CMAKE_BUILD_PARALLEL_LEVEL'] = self.env.get('BUILD_JOBS', '2')
+        parallel_jobs = self.env.get('BUILD_JOBS') or self.env.get('CMAKE_BUILD_PARALLEL_LEVEL') or str(automatic_jobs())
+        self.env['BUILD_JOBS'] = parallel_jobs
+        self.env['CMAKE_BUILD_PARALLEL_LEVEL'] = parallel_jobs
         self.env['VCPKG_MAX_CONCURRENCY'] = self.env['CMAKE_BUILD_PARALLEL_LEVEL']
         self.env['PATH'] = os.pathsep.join([str(self.prefix / 'bin'), str(self.prefix / 'tools/Qt6/bin'), self.env.get('PATH', '')])
 
@@ -516,6 +536,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
         if self.system == 'windows':
             targets = [value.strip() for value in (self.project.get('Windows architectures') or 'x64;arm64').split(';') if value.strip()]
             payloads = {}
+            executable_name = str(self.project.get('Executable name') or self.project.get('Display name') or self.profile).strip()
             for arch in targets:
                 backend = Backend(self.context, system='windows', architecture_name=arch)
                 runtime, executable = backend.runtime()
@@ -523,11 +544,14 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 if stage.exists(): shutil.rmtree(stage)
                 shutil.copytree(runtime, stage, ignore=shutil.ignore_patterns('include', '*.a', '*.lib', '*.pdb'))
                 backend.customization(stage)
+                staged_executable = stage / executable.name
+                renamed_executable = stage / (executable_name + '.exe')
+                rename_staged_executable(staged_executable, renamed_executable)
                 deploy = next(backend.prefix.rglob('windeployqt.exe'), None)
                 if deploy is None: raise RuntimeError(f'Qt deployment tool is missing for {arch}; prepare its dependencies first.')
-                backend.run([deploy, '--debug' if self.configuration == 'Debug' else '--release', '--compiler-runtime', '--dir', stage, stage / executable.name])
-                backend.runtime_dependencies(stage, executable.name)
-                payloads[arch] = (stage, executable.name)
+                backend.run([deploy, '--debug' if self.configuration == 'Debug' else '--release', '--compiler-runtime', '--dir', stage, renamed_executable])
+                backend.runtime_dependencies(stage, renamed_executable.name)
+                payloads[arch] = (stage, renamed_executable.name)
             self.windows_package(payloads)
         else:
             runtime, executable = self.runtime()
@@ -535,7 +559,11 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             if stage.exists(): shutil.rmtree(stage)
             shutil.copytree(runtime, stage, ignore=shutil.ignore_patterns('include', '*.a', '*.lib', '*.pdb'))
             self.customization(stage)
-            self.linux_package(stage, executable.name)
+            executable_name = str(self.project.get('Executable name') or self.project.get('Display name') or self.profile).strip()
+            staged_executable = stage / executable.name
+            renamed_executable = stage / executable_name
+            rename_staged_executable(staged_executable, renamed_executable)
+            self.linux_package(stage, renamed_executable.name)
 
     def customization(self, stage: Path):
         assets = self.context.get('assets', {})
