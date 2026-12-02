@@ -91,6 +91,8 @@ class NativePlatformTests(unittest.TestCase):
                 commit = native.pinned_source_commit(by_name[name])
                 ref = native.pinned_source_ref(by_name[name])
                 self.assertIn(f'REF {commit} FETCH_REF {ref}', contents)
+                if name == 'cups':
+                    self.assertIn('vcpkg_configure_make(SOURCE_PATH "${SOURCE_PATH}" COPY_SOURCE', contents)
 
     def test_unknown_dependency_requires_an_explicit_native_mapping(self):
         with self.assertRaisesRegex(ValueError, 'native vcpkg port mapping'):
