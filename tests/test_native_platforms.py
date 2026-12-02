@@ -237,7 +237,8 @@ class NativePlatformTests(unittest.TestCase):
             backend = native.Backend(self.context(), system='windows')
             (backend.prefix / 'share/Qt6').mkdir(parents=True)
             (backend.prefix / 'share/Qt6/Qt6Config.cmake').touch()
-            (backend.state / 'prepared.json').write_text(json.dumps({'lz4': {'identity': identity(entry, [entry])}}))
+            (backend.state / 'prepared.json').write_text(json.dumps({'lz4': {
+                'identity': identity(entry, [entry]), 'library_build_type': 'Release'}}))
             self.assertFalse(native.installed_entry(entry, [entry], Path(directory), 'windows'))
             info = backend.state / 'installed/vcpkg/info'; info.mkdir(parents=True)
             record = info / ('lz4_' + backend.triplet + '.list'); record.touch()
