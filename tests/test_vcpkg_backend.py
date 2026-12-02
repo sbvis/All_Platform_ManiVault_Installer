@@ -2,6 +2,7 @@ import os
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -12,6 +13,11 @@ spec.loader.exec_module(backend)
 
 
 class VcpkgBackendTests(unittest.TestCase):
+    def test_windows_spirv_tools_patch_is_well_formed(self):
+        patch_file = ROOT / 'scripts/platforms/windows/patches/spirv-tools-msvc-respect-werror.patch'
+        result = subprocess.run(['git', 'apply', '--stat', str(patch_file)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_ports_preserve_versions_dependencies_and_external_hdilib(self):
         entries = backend.manifest_data(ROOT / 'installer_database/dependencies.json')['dependencies']
         with tempfile.TemporaryDirectory() as directory:
