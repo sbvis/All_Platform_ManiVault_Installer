@@ -316,14 +316,20 @@ class Backend(WindowsPackaging, LinuxPackaging):
         if self.system == 'windows' and (vcpkg / 'ports/spirv-tools').is_dir():
             destination = overlays / 'spirv-tools'
             shutil.copytree(vcpkg / 'ports/spirv-tools', destination, dirs_exist_ok=True)
-            patch_file = ROOT / 'scripts/platforms/windows/patches/spirv-tools-msvc-respect-werror.patch'
-            shutil.copy2(patch_file, destination / patch_file.name)
+            patch_script = ROOT / 'scripts/platforms/windows/patches/patch_spirv_tools_werror.py'
+            shutil.copy2(patch_script, destination / patch_script.name)
             portfile = destination / 'portfile.cmake'
             text = portfile.read_text()
-            needle = '        fix-tool-deps.diff\n'
+            needle = 'vcpkg_find_acquire_program(PYTHON3)\n'
             if needle not in text:
-                raise RuntimeError('The pinned SPIRV-Tools port no longer has the expected patch list.')
-            portfile.write_text(text.replace(needle, needle + '        spirv-tools-msvc-respect-werror.patch\n', 1))
+                raise RuntimeError('The pinned SPIRV-Tools port no longer has the expected Python setup.')
+            command = '''vcpkg_execute_required_process(
+    COMMAND "${PYTHON3}" "${CMAKE_CURRENT_LIST_DIR}/patch_spirv_tools_werror.py" "${SOURCE_PATH}/CMakeLists.txt"
+    WORKING_DIRECTORY "${CURRENT_BUILDTREES_DIR}"
+    LOGNAME patch-spirv-tools-werror
+)
+'''
+            portfile.write_text(text.replace(needle, needle + command, 1))
         if 'flann' in by_name:
             destination = overlays / 'flann'
             shutil.copytree(vcpkg / 'ports/flann', destination, dirs_exist_ok=True)
