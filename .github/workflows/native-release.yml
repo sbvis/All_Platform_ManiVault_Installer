@@ -107,7 +107,11 @@ jobs:
         if: failure()
         with:
           name: logs-${{ runner.os }}-${{ runner.arch }}
-          path: installer_database/local/run_output/*
+          path: |
+            installer_database/local/run_output/*
+            libraries/.tools/vcpkg/buildtrees/**/*.log
+            .vcpkg-work-short-*/b/**/*.log
+          include-hidden-files: true
   release-ready:
     if: github.event_name == 'workflow_dispatch' && success()
     needs: [release]

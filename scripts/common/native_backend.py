@@ -311,6 +311,19 @@ class Backend(WindowsPackaging, LinuxPackaging):
         overlays = self.state / 'ports'
         overlays.mkdir(exist_ok=True)
         by_name = {e['name']: e for e in entries}
+        # The pinned SPIRV-Tools port disables warnings-as-errors, but its
+        # MSVC CMake branch unconditionally adds /WX. Honor the port option.
+        if self.system == 'windows' and (vcpkg / 'ports/spirv-tools').is_dir():
+            destination = overlays / 'spirv-tools'
+            shutil.copytree(vcpkg / 'ports/spirv-tools', destination, dirs_exist_ok=True)
+            patch_file = ROOT / 'scripts/platforms/windows/patches/spirv-tools-msvc-respect-werror.patch'
+            shutil.copy2(patch_file, destination / patch_file.name)
+            portfile = destination / 'portfile.cmake'
+            text = portfile.read_text()
+            needle = '        fix-tool-deps.diff\n'
+            if needle not in text:
+                raise RuntimeError('The pinned SPIRV-Tools port no longer has the expected patch list.')
+            portfile.write_text(text.replace(needle, needle + '        spirv-tools-msvc-respect-werror.patch\n', 1))
         if 'flann' in by_name:
             destination = overlays / 'flann'
             shutil.copytree(vcpkg / 'ports/flann', destination, dirs_exist_ok=True)
@@ -364,7 +377,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             ref = pinned_source_ref(by_name['cups'])
             (destination / 'portfile.cmake').write_text(f'''vcpkg_from_git(OUT_SOURCE_PATH SOURCE_PATH URL https://github.com/OpenPrinting/cups.git REF {commit} FETCH_REF {ref})
 vcpkg_configure_make(SOURCE_PATH "${{SOURCE_PATH}}" OPTIONS --disable-launchd --disable-gssapi --without-tls --enable-shared --disable-static)
-vcpkg_install_make(SUBPATH cups)
+vcpkg_install_make()
 vcpkg_fixup_pkgconfig()
 file(REMOVE_RECURSE "${{CURRENT_PACKAGES_DIR}}/debug/include")
 vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
