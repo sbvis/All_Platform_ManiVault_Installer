@@ -10,8 +10,8 @@
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
@@ -28,8 +28,8 @@
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
@@ -46,8 +46,8 @@
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
@@ -64,8 +64,8 @@
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
@@ -82,8 +82,8 @@
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
@@ -95,13 +95,13 @@
       "uuid": "f58cede3-9417-4560-91b2-e66dccaad8e5",
       "group": "Other",
       "startup": true,
-      "url": "https://sec.lumc.nl/mtg-viewer/MV_data/CytosploreHMBAViewer/EvoViewer/EvoViewerSubsetProject.mv",
+      "url": "https://allen-hmba-releases.s3.us-west-2.amazonaws.com/cytosplore/Release/CytosploreViewerProjects/EvoViewerSubset.mv",
       "summary": "",
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
@@ -112,13 +112,13 @@
       "uuid": "a12c5312-8ef0-4bb4-aa72-832735088054",
       "group": "Other",
       "startup": true,
-      "url": "https://sec.lumc.nl/mtg-viewer/MV_data/CytosploreHMBAViewer/EvoViewer/EvoViewerFullProject.mv",
+      "url": "https://www.dropbox.com/scl/fi/o05a6hwlvpamxhq7sooem/EvoViewerFull.mv?rlkey=rqmfqqww9ghcqobcoazsbf94o&dl=1",
       "summary": "",
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
@@ -129,13 +129,13 @@
       "uuid": "4bb2440f-d67c-4112-99df-5e634ffe4129",
       "group": "Other",
       "startup": true,
-      "url": "https://sec.lumc.nl/mtg-viewer/MV_data/CytosploreHMBAViewer/SimianViewer/SimianViewerProject.mv",
+      "url": "https://allen-hmba-releases.s3.us-west-2.amazonaws.com/cytosplore/Release/CytosploreViewerProjects/SimianViewer.mv",
       "summary": "",
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
@@ -146,13 +146,13 @@
       "uuid": "02396a3f-7a3c-4ea2-8ca6-1d8d24755f5b",
       "group": "Other",
       "startup": true,
-      "url": "https://sec.lumc.nl/mtg-viewer/MV_data/CytosploreHMBAViewer/GradientSurfer/GradientSurfer_SMFISH_MERFISH.mv",
+      "url": "https://allen-hmba-releases.s3.us-west-2.amazonaws.com/cytosplore/Release/CytosploreViewerProjects/GradientSurferSmfishMerfish.mv",
       "summary": "",
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
@@ -163,13 +163,13 @@
       "uuid": "5892f1bf-7dbe-4d76-ba27-87e76a78ee5d",
       "group": "Other",
       "startup": true,
-      "url": "https://sec.lumc.nl/mtg-viewer/MV_data/CytosploreHMBAViewer/GradientSurfer/GradientSurfer_Template.mv",
+      "url": "https://allen-hmba-releases.s3.us-west-2.amazonaws.com/cytosplore/Release/CytosploreViewerProjects/GradientSurferTemplate.mv",
       "summary": "",
       "requiredPlugins": [],
       "coreVersion": {
         "major": 1,
-        "minor": 4,
-        "patch": 0,
+        "minor": 5,
+        "patch": 1,
         "suffix": ""
       },
       "tags": [],
