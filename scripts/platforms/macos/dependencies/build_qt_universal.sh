@@ -52,10 +52,12 @@ verify_qt() {
     local arch
     local framework_binary
     local package
+    local lipo_tool
 
     echo "Verifying Qt installation at $root"
 
-    if ! xcrun --find lipo >/dev/null 2>&1; then
+    lipo_tool="$(xcrun --find lipo 2>/dev/null || command -v lipo || true)"
+    if [ -z "$lipo_tool" ]; then
         echo "Xcode's lipo tool is unavailable; select/install the Xcode command line tools." >&2
         return 1
     fi
@@ -82,11 +84,11 @@ verify_qt() {
         fi
 
         for arch in x86_64 arm64; do
-            if ! xcrun lipo -verify_arch "$arch" "$framework_binary" >/dev/null 2>&1; then
+            if ! "$lipo_tool" -verify_arch "$arch" "$framework_binary" >/dev/null 2>&1; then
                 echo "Qt $binary is missing the $arch architecture" >&2
                 echo "  Framework binary: $framework_binary" >&2
                 file "$framework_binary" >&2 || true
-                xcrun lipo -info "$framework_binary" >&2 || true
+                "$lipo_tool" -info "$framework_binary" >&2 || true
                 missing=1
             fi
         done
