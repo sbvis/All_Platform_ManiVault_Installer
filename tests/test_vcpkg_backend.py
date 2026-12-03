@@ -2,6 +2,8 @@ import os
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -9,9 +11,69 @@ ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / "
 spec = importlib.util.spec_from_file_location('vcpkg_backend_test', ROOT / 'scripts/common/dependencies/vcpkg_backend.py')
 backend = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backend)
+native_spec = importlib.util.spec_from_file_location('native_backend_test', ROOT / 'scripts/common/native_backend.py')
+native_backend = importlib.util.module_from_spec(native_spec)
+native_spec.loader.exec_module(native_backend)
 
 
 class VcpkgBackendTests(unittest.TestCase):
+    def test_windows_spirv_tools_overlay_runs_compatibility_script(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            vcpkg = root / 'vcpkg'
+            port = vcpkg / 'ports/spirv-tools'
+            port.mkdir(parents=True)
+            portfile = port / 'portfile.cmake'
+            portfile.write_text(
+                'vcpkg_find_acquire_program(PYTHON3)\n'
+                'vcpkg_cmake_configure(SOURCE_PATH "${SOURCE_PATH}")\n'
+            )
+            builder = native_backend.Backend.__new__(native_backend.Backend)
+            builder.state = root / 'state'
+            builder.state.mkdir()
+            builder.system = 'windows'
+
+            overlay = builder.prepare_overlays(vcpkg, [])
+            overlay_port = overlay / 'spirv-tools'
+            updated_portfile = (overlay_port / 'portfile.cmake').read_text()
+
+            self.assertIn(
+                '"${CMAKE_CURRENT_LIST_DIR}/patch_spirv_tools_werror.py"',
+                updated_portfile,
+            )
+            self.assertLess(
+                updated_portfile.index('vcpkg_find_acquire_program(PYTHON3)'),
+                updated_portfile.index('patch_spirv_tools_werror.py'),
+            )
+            self.assertLess(
+                updated_portfile.index('patch_spirv_tools_werror.py'),
+                updated_portfile.index('vcpkg_cmake_configure'),
+            )
+            self.assertTrue((overlay_port / 'patch_spirv_tools_werror.py').is_file())
+            self.assertNotIn('spirv-tools-msvc-respect-werror.patch', updated_portfile)
+
+    def test_windows_spirv_tools_patch_respects_source_indentation(self):
+        patch_script = ROOT / 'scripts/platforms/windows/patches/patch_spirv_tools_werror.py'
+        source_template = """\
+elseif(MSVC)
+{indent}set(SPIRV_WARNINGS -D_CRT_SECURE_NO_WARNINGS -D_SCL_SECURE_NO_WARNINGS /wd4800 /wd4819 /wd4251 /wd4848 /W2 /WX)
+
+{indent}if(${{SPIRV_WERROR}})
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            source_file = Path(directory) / 'CMakeLists.txt'
+            for indentation in ('  ', '    ', '      '):
+                source_file.write_text(source_template.format(indent=indentation))
+                result = subprocess.run(
+                    [sys.executable, str(patch_script), str(source_file)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                patched = source_file.read_text()
+                self.assertIn(f'{indentation}set(SPIRV_WARNINGS -D_CRT_SECURE_NO_WARNINGS -D_SCL_SECURE_NO_WARNINGS /wd4800 /wd4819 /wd4251 /wd4848 /W2)', patched)
+                self.assertIn(f'{indentation}if(${{SPIRV_WERROR}})', patched)
+
     def test_ports_preserve_versions_dependencies_and_external_hdilib(self):
         entries = backend.manifest_data(ROOT / 'installer_database/dependencies.json')['dependencies']
         with tempfile.TemporaryDirectory() as directory:
