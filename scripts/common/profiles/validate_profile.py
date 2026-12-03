@@ -117,7 +117,7 @@ def main() -> None:
             fail(f"Qt {os.environ.get('QT_VERSION', '')} was not found at {qt_dir}; set QT_DIR in the profile")
         for framework in ("QtCore", "QtGui", "QtWidgets"):
             binary = qt_dir / "lib" / f"{framework}.framework" / "Versions" / "A" / framework
-            if not binary.is_file() or any(subprocess.run(["lipo", "-verify_arch", arch, str(binary)], capture_output=True).returncode for arch in ("x86_64", "arm64")):
+            if not binary.is_file() or any(subprocess.run(["lipo", str(binary), "-verify_arch", arch], capture_output=True).returncode for arch in ("x86_64", "arm64")):
                 fail(f"Qt {framework} at {binary} must include x86_64 and arm64 slices")
         vulkan_sdk = Path(os.environ.get("VULKAN_SDK", "")).expanduser()
         if not (vulkan_sdk / "bin" / "glslc").exists() and not (vulkan_sdk / "lib" / "cmake" / "vulkan").exists():

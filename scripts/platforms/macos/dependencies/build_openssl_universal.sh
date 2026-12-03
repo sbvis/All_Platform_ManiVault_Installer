@@ -54,7 +54,7 @@ cat > "$PREFIX/include/openssl/configuration.h" <<'HEADER'
 HEADER
 for LIB in libcrypto.a libssl.a; do
     lipo -create "$ROOT/install_x86_64/lib/$LIB" "$ROOT/install_arm64/lib/$LIB" -output "$PREFIX/lib/$LIB"
-    for ARCH in x86_64 arm64; do lipo -verify_arch "$ARCH" "$PREFIX/lib/$LIB"; done
+    for ARCH in x86_64 arm64; do lipo "$PREFIX/lib/$LIB" -verify_arch "$ARCH"; done
 done
 cp "$SOURCE/LICENSE.txt" "$PREFIX/LICENSE.txt"
 echo "OpenSSL $VERSION universal static SDK ready."
