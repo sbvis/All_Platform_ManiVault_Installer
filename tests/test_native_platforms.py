@@ -45,6 +45,15 @@ class NativePlatformTests(unittest.TestCase):
         self.assertEqual(architecture('aarch64'), 'arm64')
         self.assertEqual(target_architecture('windows'), 'x64')
 
+    def test_linux_ci_baseline_matches_the_native_glibc_version(self):
+        context = self.context()
+        with patch.object(native.shutil, 'which', return_value='/tool'), \
+             patch.object(native.os, 'confstr', return_value='glibc 2.39', create=True):
+            with self.assertRaisesRegex(RuntimeError, 'Ubuntu 22.04'):
+                native.Backend(context, system='linux').check()
+            context['project']['Minimum Linux x64'] = 'ubuntu-24.04'
+            self.assertEqual(native.Backend(context, system='linux').check(), 0)
+
     def test_relative_paths_follow_copied_workspaces_with_spaces(self):
         with tempfile.TemporaryDirectory(prefix='Workspace With Spaces ') as directory, patch.object(native, 'ROOT', Path(directory)):
             windows = native.Backend(self.context(), system='windows', dry_run=True)

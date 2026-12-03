@@ -9,6 +9,7 @@ const start = source.indexOf("function workflowStepStates(");
 const end = source.indexOf("\nconst ", start);
 const context = vm.createContext({});
 vm.runInContext(source.slice(start, end), context);
+context.state = { runs: [], projects: [] };
 const states = (run, lines, signing = false) => Array.from(context.workflowStepStates(run, lines, signing));
 assert.deepEqual(states({action:"full",active:true},["[studio-stage:3:running]"]),["completed","completed","running","pending","pending","pending"]);
 assert.deepEqual(states({action:"full",status:"failed"},["[studio-stage:4:running]","[studio-stage:4:failed]"]),["completed","completed","completed","failed","pending","pending"]);
@@ -43,6 +44,9 @@ context.$ = (selector) => {
   return nodes.get(selector);
 };
 context.formatElapsed = () => "1m";
+const estimateStart = source.indexOf("function progressEstimate(");
+const estimateEnd = source.indexOf("\nfunction drawProgress(", estimateStart);
+vm.runInContext(source.slice(estimateStart, estimateEnd), context);
 vm.runInContext(
   source.slice(
     source.indexOf("function drawProgress("),
@@ -59,7 +63,7 @@ context.drawProgress({
 });
 assert.equal(nodes.get("#testBar").style.width, "100%");
 assert.equal(nodes.get("#buildProgress").classList["activity-motion"], true);
-assert.equal(nodes.get("#progressEta").textContent, "Building project");
+assert.equal(nodes.get("#progressEta").textContent, "Time left · estimating from this run");
 assert.ok(!nodes.get("#progressPercent").textContent.includes("%"));
 context.drawProgress({
   active: true,
@@ -79,12 +83,13 @@ assert.deepEqual(
 );
 const platformSource = source.slice(source.indexOf('function projectPlatformDetails('), source.indexOf('function updateProject()'));
 vm.runInContext(platformSource, context);
-const project = {Architectures: 'x86_64;arm64', 'Minimum macOS': '13.3'};
+const project = {Architectures: 'x86_64;arm64', 'Windows architectures': 'x64',
+  'Linux architectures': 'arm64', 'Minimum macOS': '13.3'};
 for (const [name, architecture, label] of [['windows', 'x64', '64-bit (x64)'], ['linux', 'arm64', 'ARM64']]) {
   const details = context.projectPlatformDetails(project, {name, architecture});
-  assert.equal(details.architecture, label);
-  assert.equal(details.platform, name === 'windows' ? 'Windows' : 'Linux');
-  assert.doesNotMatch(JSON.stringify(details), /Apple silicon|Intel|macOS|13\.3/);
+  assert.equal(details.architecture, name === 'windows' ? 'Intel/AMD x64' : label);
+  assert.equal(details.platform, name === 'windows' ? 'Windows 10 1809+' : 'ARM64: Ubuntu 24.04 / glibc 2.39+');
+  assert.doesNotMatch(JSON.stringify(details), /Apple silicon|macOS|13\.3/);
 }
 const macDetails = context.projectPlatformDetails(project, {name: 'macos'});
 assert.equal(macDetails.architecture, 'Intel + Apple silicon');
@@ -104,8 +109,8 @@ for (const [name, architecture] of [['macos', 'arm64'], ['windows', 'x64'], ['li
     assert.match(card.innerHTML, /Intel \+ Apple silicon/);
     assert.match(card.innerHTML, /macOS 13\.3\+/);
   } else {
-    assert.doesNotMatch(card.innerHTML, /Intel|Apple silicon|macOS|13\.3/);
-    assert.match(card.innerHTML, name === 'windows' ? /Windows/ : /Linux/);
+    assert.doesNotMatch(card.innerHTML, /Apple silicon|macOS|13\.3/);
+    assert.match(card.innerHTML, name === 'windows' ? /Windows 10 1809\+/ : /ARM64: Ubuntu 24\.04/);
   }
 }
 console.log('Rendered project card checks passed.');
