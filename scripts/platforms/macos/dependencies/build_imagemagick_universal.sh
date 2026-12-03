@@ -74,7 +74,7 @@ if [ "${#libraries[@]}" -eq 0 ]; then
 fi
 for library in "${libraries[@]}"; do
     for arch in ${ARCHS//;/ }; do
-        lipo -verify_arch "$arch" "$library"
+        lipo "$library" -verify_arch "$arch"
     done
     install_name_tool -id "@rpath/$(basename "$library")" "$library"
 done

@@ -93,7 +93,7 @@ def missing_artifacts(item: dict[str, object], architectures: list[str], *, veri
         for candidate in candidates:
             if candidate.suffix in {".a", ".dylib"}:
                 for architecture in architectures:
-                    result = subprocess.run([lipo, "-verify_arch", architecture, str(candidate)], capture_output=True, text=True)
+                    result = subprocess.run([lipo, str(candidate), "-verify_arch", architecture], capture_output=True, text=True)
                     if result.returncode:
                         detail = (result.stderr or result.stdout).strip()
                         suffix = f"; {detail}" if detail else ""

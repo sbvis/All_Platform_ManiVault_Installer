@@ -19,7 +19,7 @@ def verify(root: Path, architectures: list[str]) -> int:
         with path.open('rb') as stream:
             if stream.read(4) not in MACHO:
                 continue
-        if any(subprocess.run(['lipo', '-verify_arch', arch, str(path)], capture_output=True, text=True).returncode for arch in architectures):
+        if any(subprocess.run(['lipo', str(path), '-verify_arch', arch], capture_output=True, text=True).returncode for arch in architectures):
             failures.append(str(path.relative_to(root)))
     if failures:
         raise ValueError('Installer contains binaries missing required architectures (' + ', '.join(architectures) + '):\n' + '\n'.join(failures))

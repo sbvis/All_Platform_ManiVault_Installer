@@ -4,7 +4,22 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+from scripts.platforms.macos.package import verify_architectures
 from scripts.platforms.macos.package.verify_architectures import verify
+
+
+class ArchitectureCommandTests(unittest.TestCase):
+    def test_lipo_receives_the_binary_before_the_architecture_flag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / 'fixture.dylib'
+            binary.write_bytes(bytes.fromhex('cffaedfe') + b'\0' * 4)
+            with patch.object(verify_architectures.subprocess, 'run',
+                              return_value=subprocess.CompletedProcess([], 0, '', '')) as run:
+                self.assertEqual(verify(root, ['arm64']), 1)
+            self.assertEqual(run.call_args.args[0],
+                             ['lipo', str(binary), '-verify_arch', 'arm64'])
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'Requires Apple compiler and lipo')

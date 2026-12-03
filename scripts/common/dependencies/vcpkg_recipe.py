@@ -80,7 +80,7 @@ def build(recipe: Path, buildtrees: Path, package: Path, installed: Path) -> Non
                 continue
             checked.add(path.resolve())
             for arch in ['x86_64', 'arm64']:
-                subprocess.run(['lipo', '-verify_arch', arch, str(path)], check=True)
+                subprocess.run(['lipo', str(path), '-verify_arch', arch], check=True)
     metadata = package / 'share' / ('mv-' + plan['name'])
     metadata.mkdir(parents=True, exist_ok=True)
     licenses = []

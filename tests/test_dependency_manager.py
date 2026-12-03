@@ -1,6 +1,7 @@
 import os
 import importlib.util
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,22 @@ spec.loader.exec_module(manager)
 
 
 class DependencyManagerTests(unittest.TestCase):
+    def test_macos_architecture_checks_pass_the_binary_before_the_architecture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'libsample.a').write_bytes(b'fixture')
+            item = {'name': 'sample', 'version': '1.0', 'artifacts': ['libsample.a']}
+            with patch.object(manager, 'LIBRARIES_ROOT', root), \
+                 patch.object(manager.shutil, 'which', return_value='lipo'), \
+                 patch.object(manager.subprocess, 'run',
+                              return_value=subprocess.CompletedProcess([], 0)) as run:
+                self.assertEqual(manager.missing_artifacts(item, ['x86_64', 'arm64']), [])
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual([command[1:] for command in commands], [
+                [str(root / 'libsample.a'), '-verify_arch', 'x86_64'],
+                [str(root / 'libsample.a'), '-verify_arch', 'arm64'],
+            ])
+
     @unittest.skipIf(os.name == "nt", "Unix recipe fixture")
     def test_nonexecutable_generated_script_receives_recipe_environment(self):
         with tempfile.TemporaryDirectory() as temporary:

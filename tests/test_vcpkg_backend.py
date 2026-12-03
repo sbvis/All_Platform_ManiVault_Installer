@@ -163,14 +163,18 @@ printf binary > "$LIBRARIES_ROOT/sample/install/lib/libsample.dylib"
             libraries.mkdir(parents=True)
             (libraries / 'base').symlink_to(root / 'missing-old-triplet', target_is_directory=True)
             actual_run = subprocess.run
+            lipo_commands = []
             def run(command, **kwargs):
                 if command[0] == 'lipo':
+                    lipo_commands.append(command)
                     return subprocess.CompletedProcess(command, 0)
                 return actual_run(command, **kwargs)
             with patch.object(recipe_module.subprocess, 'run', side_effect=run):
                 recipe_module.build(recipe, buildtrees, package, installed)
             self.assertEqual((package / 'share/manivault/sample/install/lib/libsample.dylib').read_text(), 'binary')
             self.assertEqual((libraries / 'base').resolve(), (installed / 'share/manivault/base').resolve())
+            self.assertEqual([command[2:] for command in lipo_commands],
+                             [['-verify_arch', 'x86_64'], ['-verify_arch', 'arm64']])
 
     def test_runtime_outputs_are_included_and_nested_prefixes_are_deduplicated(self):
         roots = backend.output_roots({'name': 'custom', 'artifacts': ['libraries/custom/install/lib/libcustom.a'],

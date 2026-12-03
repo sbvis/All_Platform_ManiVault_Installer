@@ -53,6 +53,6 @@ if [ ! -f "$png_library" ]; then
     exit 1
 fi
 for arch in ${ARCHS//;/ }; do
-    lipo -verify_arch "$arch" "$png_library"
+    lipo "$png_library" -verify_arch "$arch"
 done
 echo "Universal libpng $LIBPNG_VERSION installed at $INSTALL_DIR"
