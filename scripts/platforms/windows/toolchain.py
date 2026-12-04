@@ -1,8 +1,6 @@
 """Discover the installed MSVC toolchain without requiring a developer terminal."""
-import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 
@@ -14,27 +12,47 @@ def vswhere():
 
 
 def generator(architecture='x64', force_visual_studio=False):
-    target = {'x64': 'x64', 'arm64': 'ARM64'}.get(architecture)
-    if target is None:
+    if architecture not in {'x64', 'arm64'}:
         raise ValueError(f'Unsupported Windows target architecture: {architecture}')
-    if shutil.which('cl') and not force_visual_studio:
-        return ['-G', 'Ninja']
+    if not shutil.which('ninja'):
+        raise RuntimeError('Ninja is required for Windows CMake builds. Install Ninja and retry.')
+    # initialize_ninja_msvc() must be called first when C++ tools are not in PATH.
+    return ['-G', 'Ninja']
+
+
+def initialize_ninja_msvc(environment, architecture='x64'):
+    """Set the Visual C++ environment so CMake/Ninja can build this target."""
+    target_arch = {'x64': 'x64', 'arm64': 'arm64'}.get(architecture)
+    if target_arch is None:
+        raise ValueError(f'Unsupported Windows target architecture: {architecture}')
+    if not shutil.which('ninja', path=environment.get('PATH')):
+        raise RuntimeError('Ninja is required for Windows CMake builds. Install Ninja and retry.')
+    host_arch = 'arm64' if 'arm64' in environment.get('PROCESSOR_ARCHITECTURE', '').lower() else 'x64'
+    active_target = environment.get('VSCMD_ARG_TGT_ARCH', '').lower()
+    if shutil.which('cl', path=environment.get('PATH')) and (active_target == target_arch or (not active_target and host_arch == target_arch)):
+        return
+
     tool = vswhere()
     if not tool:
-        raise RuntimeError('Install Visual Studio Build Tools with Desktop development with C++.')
-    component = ('Microsoft.VisualStudio.Component.VC.Tools.ARM64' if architecture == 'arm64'
+        raise RuntimeError('Visual Studio C++ Build Tools are required to configure Ninja on Windows.')
+    component = ('Microsoft.VisualStudio.Component.VC.Tools.ARM64' if target_arch == 'arm64'
                  else 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64')
     result = subprocess.run([tool, '-latest', '-products', '*', '-requires', component,
-        '-format', 'json'], capture_output=True, text=True, check=True)
-    installs = json.loads(result.stdout)
-    if not installs:
-        raise RuntimeError('Visual Studio is installed, but its C++ build tools are missing.')
-    major = installs[0]['installationVersion'].split('.')[0]
-    help_text = subprocess.check_output(['cmake', '--help'], text=True)
-    match = re.search(r'Visual Studio ' + re.escape(major) + r' \d{4}', help_text)
-    if not match:
-        raise RuntimeError('Update CMake to support the installed Visual Studio version.')
-    return ['-G', match[0], '-A', target]
+        '-property', 'installationPath'], capture_output=True, text=True, check=True)
+    installation = Path(result.stdout.strip())
+    vcvars = installation / 'VC/Auxiliary/Build/vcvarsall.bat'
+    if not vcvars.is_file():
+        raise RuntimeError(f'Visual Studio C++ environment script was not found: {vcvars}')
+    target_argument = target_arch if host_arch == target_arch else f'{host_arch}_{target_arch}'
+    command = f'call "{vcvars}" {target_argument} >nul && set'
+    configured = subprocess.run(['cmd.exe', '/d', '/c', command], capture_output=True,
+        text=True, check=True, encoding='mbcs', errors='replace')
+    for line in configured.stdout.splitlines():
+        separator = line.find('=')
+        if separator > 0:
+            environment[line[:separator]] = line[separator + 1:]
+    if not shutil.which('cl', path=environment.get('PATH')):
+        raise RuntimeError('Visual Studio did not provide the requested C++ compiler for Ninja.')
 
 
 def nsis():

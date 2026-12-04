@@ -16,18 +16,22 @@ ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / "
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts/common/dependencies'))
 from installer_runtime.common.platform import host, architecture, target_architecture
-from installer_runtime.common.performance import automatic_jobs
+from installer_runtime.common.performance import automatic_jobs, vcpkg_parallelism
 from installer_runtime.common.dependency_config import manifest_data, identity
 from vcpkg_backend import bootstrap, dependency_order
+from installer_runtime.common.system_install import inspect_system_install
 from scripts.common.operation_lock import dependency_operation
 from scripts.platforms.windows.packaging import WindowsPackaging
 from scripts.platforms.linux.packaging import LinuxPackaging
 
 PORTS = {'openssl': ['openssl'], 'lz4': ['lz4'], 'flann': ['flann'], 'hdf5-zlib': ['hdf5', 'zlib'],
          'fmt': ['fmt'], 'glfw': ['glfw3'], 'qads': ['qt-advanced-docking-system'],
-         'kompute': ['kompute'], 'cups': ['cups'], 'libpng': ['libpng'], 'imagemagick': ['imagemagick']}
-QT_PORTS = ['qtbase', 'qtdeclarative', 'qtwebengine', 'qtwebchannel', 'qtpositioning',
-            'qtserialport', 'qtimageformats', 'qtsvg', 'qtshadertools', 'qttools', 'qttranslations']
+         'kompute': ['kompute'], 'cups': ['cups'], 'libpng': ['libpng'], 'imagemagick': ['imagemagick'],
+         'qt': ['qtbase', 'qt5compat', 'qtdeclarative', 'qtmultimedia', 'qtpositioning',
+                'qtserialport', 'qtsvg', 'qttools', 'qtwebchannel', 'qtwebengine']}
+# Kept as a compatibility alias for scripts that inspect the original constant.
+QT_PORTS = PORTS['qt']
+QT_EXTRA_MODULES_ENV = 'QT_EXTRA_MODULES'
 
 
 def resolve(value: str, default: Path) -> Path:
@@ -81,7 +85,7 @@ def selected_entries(entries: list[dict], selected: str = '') -> list[dict]:
     by_name = {entry['name']: entry for entry in entries}
     for name in names:
         for prerequisite in dependency_order(name, entries):
-            if prerequisite != 'qt' and prerequisite not in ordered:
+            if prerequisite not in ordered:
                 ordered.append(prerequisite)
         if name == 'hdilib-vulkan' and name not in ordered:
             ordered.append(name)
@@ -104,29 +108,49 @@ def pinned_source_ref(entry: dict) -> str:
     return ref
 
 
-def native_manifest(entries: list[dict], system: str, qt_version: str, baseline: str) -> dict:
-    dependencies = list(QT_PORTS)
+def native_manifest(entries: list[dict], system: str, qt_version: str, baseline: str,
+                    architecture_name: str | None = None) -> dict:
+    target_arch = architecture_name or target_architecture(system)
+    system_installs = {entry['name']: inspect_system_install(entry, system, [target_arch])
+                       for entry in entries if (entry.get('recipe') or {}).get('system', {}).get('enabled')}
+    mapped = {name for name, result in system_installs.items() if result['compatible']}
+    has_qt = any(entry['name'] == 'qt' for entry in entries) and 'qt' not in mapped
+    qt_entry = next((entry for entry in entries if entry['name'] == 'qt'), {})
+    extras = str((qt_entry.get('recipe') or {}).get('extra_modules') or os.environ.get(QT_EXTRA_MODULES_ENV, ''))
+    qt_ports = (PORTS['qt'] + [name for name in extras.replace(',', ' ').split()
+                               if name not in PORTS['qt']]) if has_qt else []
+    if any(not re.fullmatch(r'qt[a-z0-9]+', name) for name in qt_ports):
+        raise ValueError('QT_EXTRA_MODULES must contain vcpkg Qt port names such as qtcharts or qtgraphs.')
+    dependencies = []
     for entry in entries:
         name = entry['name']
         if name in {'openmp', 'hdilib-vulkan'} or (name == 'cups' and system == 'windows'):
             continue
         if name not in PORTS:
             raise ValueError(f'{name} needs a native vcpkg port mapping before it can build on {system}.')
-        dependencies.extend(PORTS[name])
+        if name in mapped:
+            continue
+        dependencies.extend(qt_ports if name == 'qt' else PORTS[name])
     specs = []
     for name in sorted(set(dependencies)):
         if name == 'qtbase':
-            specs.append({'name': name, 'default-features': False, 'features': ['concurrent', 'gui', 'widgets', 'network', 'opengl', 'sql-sqlite', 'freetype', 'png', 'jpeg', 'openssl']})
+            specs.append({'name': name, 'default-features': False, 'features': ['concurrent', 'dbus', 'gui', 'widgets', 'network', 'opengl', 'sql-sqlite', 'testlib', 'freetype', 'png', 'jpeg', 'openssl']})
+        elif name == 'qtmultimedia':
+            specs.append({'name': name, 'default-features': False, 'features': ['qml', 'widgets']})
+        elif name == 'qttools':
+            specs.append({'name': name, 'default-features': False, 'features': ['assistant', 'designer', 'linguist']})
         elif name == 'hdf5':
             specs.append({'name': name, 'default-features': False, 'features': ['cpp', 'zlib']})
         elif name == 'qtwebengine':
             specs.append({'name': name, 'default-features': False, 'features': ['webengine', 'webchannel']})
         else:
             specs.append(name)
-    overrides = [{'name': name, 'version': qt_version} for name in QT_PORTS]
-    # Qt 6.10.3's Markdown flag contract predates MD4C 0.6.0's GFM additions.
-    # Keep the built-in md4c dependency at the compatible 0.5.3 release.
-    overrides.append({'name': 'md4c', 'version': '0.5.3'})
+    overrides = [{'name': name, 'version': qt_version} for name in dict.fromkeys(qt_ports)]
+    if 'qttools' in dependencies:
+        # qttools uses this build helper; keep it on the same release as Qt itself.
+        overrides.append({'name': 'qtlanguageserver', 'version': qt_version})
+        # Qt 6.10.3's Markdown flag contract predates MD4C 0.6.0's GFM additions.
+        overrides.append({'name': 'md4c', 'version': '0.5.3'})
     for entry in entries:
         pin = entry['version'].split()[0].lstrip('v')
         names = {'openssl': 'openssl', 'lz4': 'lz4', 'glfw': 'glfw3', 'libpng': 'libpng', 'imagemagick': 'imagemagick'}
@@ -174,22 +198,37 @@ class Backend(WindowsPackaging, LinuxPackaging):
         self.host_arch = architecture()
         self.host_triplet = native_host_triplet(self.system, self.host_arch)
         self.prefix = self.state / 'installed' / self.triplet
+        self.system_prefixes = {str(name): Path(value) for name, value in context.get('system_prefixes', {}).items()}
+        if not self.system_prefixes:
+            try: self.system_prefixes = {str(name): Path(value) for name, value in json.loads(os.environ.get('MANIVAULT_SYSTEM_PREFIXES', '{}')).items()}
+            except (TypeError, ValueError): self.system_prefixes = {}
+        self.qt_prefix = self.system_prefixes.get('qt', self.prefix)
         self.hdi = self.state / 'hdilib'
         self.env = os.environ.copy()
         parallel_jobs = self.env.get('BUILD_JOBS') or self.env.get('CMAKE_BUILD_PARALLEL_LEVEL') or str(automatic_jobs())
         self.env['BUILD_JOBS'] = parallel_jobs
         self.env['CMAKE_BUILD_PARALLEL_LEVEL'] = parallel_jobs
-        self.env['VCPKG_MAX_CONCURRENCY'] = self.env['CMAKE_BUILD_PARALLEL_LEVEL']
-        self.env['PATH'] = os.pathsep.join([str(self.prefix / 'bin'), str(self.prefix / 'tools/Qt6/bin'), self.env.get('PATH', '')])
+        port_jobs, compiler_jobs = vcpkg_parallelism(int(parallel_jobs))
+        self.vcpkg_port_jobs = port_jobs
+        self.vcpkg_compiler_jobs = compiler_jobs
+        self.env['VCPKG_MAX_CONCURRENCY'] = str(port_jobs)
+        self.env['PATH'] = os.pathsep.join([str(self.qt_prefix / 'bin'), str(self.prefix / 'bin'), str(self.prefix / 'tools/Qt6/bin'), self.env.get('PATH', '')])
+
+    def vcpkg_environment(self) -> dict:
+        environment = self.env.copy()
+        environment['VCPKG_MAX_CONCURRENCY'] = str(self.vcpkg_port_jobs)
+        environment['BUILD_JOBS'] = str(self.vcpkg_compiler_jobs)
+        environment['CMAKE_BUILD_PARALLEL_LEVEL'] = str(self.vcpkg_compiler_jobs)
+        return environment
 
     def resolve(self, value, default):
         path = Path(value).expanduser() if value else default
         return path if path.is_absolute() else self.root / path
 
-    def run(self, command: list, cwd: Path | None = None):
+    def run(self, command: list, cwd: Path | None = None, env: dict | None = None):
         print(('Would run: ' if self.dry_run else 'Running: ') + subprocess.list2cmdline([str(x) for x in command]), flush=True)
         if not self.dry_run:
-            subprocess.run([str(x) for x in command], cwd=cwd or ROOT, env=self.env, check=True)
+            subprocess.run([str(x) for x in command], cwd=cwd or ROOT, env=env or self.env, check=True)
 
     def check(self) -> int:
         missing = [name for name in ['git', 'cmake', 'ninja'] if not shutil.which(name)]
@@ -233,7 +272,8 @@ class Backend(WindowsPackaging, LinuxPackaging):
         available = {entry['name'] for entry in all_entries}
         requested = sorted(({e['name'] for e in self.entries(manifest, selected)} | set(previous)) & available)
         entries = selected_entries(all_entries, ' '.join(requested))
-        wanted = native_manifest(entries, self.system, self.project.get('Qt version', '6.10.3'), BASELINE)
+        qt = next((entry for entry in entries if entry['name'] == 'qt'), None)
+        wanted = native_manifest(entries, self.system, qt['version'] if qt else self.project.get('Qt version', '6.10.3'), BASELINE, self.arch)
         if self.dry_run:
             print(json.dumps(wanted, indent=2))
             for entry in entries: print(f'Prepare {entry["name"]} {entry["version"]}')
@@ -290,9 +330,9 @@ class Backend(WindowsPackaging, LinuxPackaging):
         if self.system == 'windows':
             from scripts.platforms.windows.workspace import short_build_paths
             with short_build_paths(self.state) as paths:
-                self.run([*command, *paths])
+                self.run([*command, *paths], env=self.vcpkg_environment())
         else:
-            self.run(command)
+            self.run(command, env=self.vcpkg_environment())
         if any(e['name'] == 'hdilib-vulkan' and (mode == 'always' or not installed_entry(e, all_entries, ROOT, self.system, self.arch)) for e in entries):
             self.build_hdilib(entries)
         # Save checkout-relative verification locations; copies of this repo never inherit readiness.
@@ -356,8 +396,11 @@ class Backend(WindowsPackaging, LinuxPackaging):
             (destination / 'portfile.cmake').write_text(f'vcpkg_from_git(OUT_SOURCE_PATH SOURCE_PATH URL https://github.com/fmtlib/fmt.git REF {commit} FETCH_REF {ref})\nvcpkg_cmake_configure(SOURCE_PATH "${{SOURCE_PATH}}" OPTIONS -DFMT_CMAKE_DIR=share/fmt -DFMT_TEST=OFF -DFMT_DOC=OFF)\nvcpkg_cmake_install()\nvcpkg_cmake_config_fixup()\nvcpkg_fixup_pkgconfig()\nfile(REMOVE_RECURSE "${{CURRENT_PACKAGES_DIR}}/debug/include" "${{CURRENT_PACKAGES_DIR}}/debug/share")\nvcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")\n')
         if 'qads' in by_name:
             destination = overlays / 'qt-advanced-docking-system'; destination.mkdir(exist_ok=True)
+            qads_dependencies = [{'name': 'vcpkg-cmake', 'host': True}, {'name': 'vcpkg-cmake-config', 'host': True}]
+            if 'qt' not in self.system_prefixes:
+                qads_dependencies.insert(0, {'name': 'qtbase', 'default-features': False, 'features': ['gui', 'widgets']})
             (destination / 'vcpkg.json').write_text(json.dumps({'name': destination.name, 'version-string': by_name['qads']['version'],
-                'dependencies': [{'name': 'qtbase', 'default-features': False, 'features': ['gui', 'widgets']}, {'name': 'vcpkg-cmake', 'host': True}, {'name': 'vcpkg-cmake-config', 'host': True}]}))
+                'dependencies': qads_dependencies}))
             shutil.copy2(ROOT / 'scripts/common/dependencies/patch_qt6_private_target.py', destination)
             commit = pinned_source_commit(by_name['qads'])
             ref = pinned_source_ref(by_name['qads'])
@@ -367,7 +410,7 @@ class Backend(WindowsPackaging, LinuxPackaging):
 vcpkg_find_acquire_program(PYTHON3)
 vcpkg_execute_required_process(COMMAND "${{PYTHON3}}" "${{CMAKE_CURRENT_LIST_DIR}}/patch_qt6_private_target.py" "${{SOURCE_PATH}}/src/CMakeLists.txt"
  WORKING_DIRECTORY "${{SOURCE_PATH}}" LOGNAME qt-private-compatibility)
-vcpkg_cmake_configure(SOURCE_PATH "${{SOURCE_PATH}}" OPTIONS -DBUILD_EXAMPLES=OFF -DQT_VERSION_MAJOR=6 -DBUILD_STATIC=OFF)
+vcpkg_cmake_configure(SOURCE_PATH "${{SOURCE_PATH}}" OPTIONS -DBUILD_EXAMPLES=OFF -DQT_VERSION_MAJOR=6 -DBUILD_STATIC=OFF{f' -DCMAKE_PREFIX_PATH={self.qt_prefix}' if 'qt' in self.system_prefixes else ''})
 vcpkg_cmake_install()
 vcpkg_cmake_config_fixup(PACKAGE_NAME qtadvanceddocking-qt6 CONFIG_PATH lib/cmake/qtadvanceddocking-qt6)
 file(REMOVE_RECURSE "${{CURRENT_PACKAGES_DIR}}/debug/include")
@@ -446,7 +489,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
         options = [f'-DCMAKE_TOOLCHAIN_FILE={vcpkg}', '-DVCPKG_MANIFEST_MODE=OFF',
             f'-DVCPKG_INSTALLED_DIR={self.state / "installed"}', f'-DVCPKG_TARGET_TRIPLET={self.triplet}',
             f'-DCMAKE_INSTALL_PREFIX={prefix}', f'-DCMAKE_BUILD_TYPE={build_type or self.configuration}',
-            f'-DCMAKE_PREFIX_PATH={self.prefix};{self.hdi};{self.install}',
+            f'-DCMAKE_PREFIX_PATH={";".join([*(str(path) for path in self.system_prefixes.values()), str(self.prefix), str(self.hdi), str(self.install)])}',
             '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON', '-DMV_WARNINGS_AS_ERRORS=OFF',
             '-DVCPKG_HOST_TRIPLET=' + self.host_triplet]
         sdk = os.environ.get('VULKAN_SDK')
@@ -468,8 +511,10 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
     def configure_build(self, source: Path, build: Path, prefix: Path, extra: list | None = None,
                         build_type: str | None = None):
         if self.system == 'windows':
-            from scripts.platforms.windows.toolchain import generator as windows_generator
-            generator = windows_generator(self.arch, force_visual_studio=self.arch != architecture()) if not self.dry_run else ['-G', 'Visual Studio (detected)', '-A', {'x64': 'x64', 'arm64': 'ARM64'}[self.arch]]
+            if not self.dry_run:
+                from scripts.platforms.windows.toolchain import initialize_ninja_msvc
+                initialize_ninja_msvc(self.env, self.arch)
+            generator = ['-G', 'Ninja']
         else:
             generator = ['-G', 'Ninja']
         configuration = build_type or self.configuration
@@ -532,7 +577,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 build_directory = self.build / (name + '-overlay')
             self.configure_build(source, build_directory, self.install,
                 ['-DMV_INSTALL_DIR=' + str(self.install), '-DManiVault_DIR=' + str(self.install / 'cmake/mv'),
-                 '-DQt6_DIR=' + str(self.prefix / 'share/Qt6'), '-DHDILib_DIR=' + str(self.hdi / 'lib/cmake/HDILib')])
+                 '-DQt6_DIR=' + str(self.qt_prefix / ('lib/cmake/Qt6' if self.qt_prefix != self.prefix else 'share/Qt6')), '-DHDILib_DIR=' + str(self.hdi / 'lib/cmake/HDILib')])
             if self.system == 'windows' and repo.get('Group') == 'core':
                 self.release_runtime_for_plugins()
 
@@ -566,7 +611,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 staged_executable = stage / executable.name
                 renamed_executable = stage / (executable_name + '.exe')
                 rename_staged_executable(staged_executable, renamed_executable)
-                deploy = next(backend.prefix.rglob('windeployqt.exe'), None)
+                deploy = next(backend.qt_prefix.rglob('windeployqt.exe'), None)
                 if deploy is None: raise RuntimeError(f'Qt deployment tool is missing for {arch}; prepare its dependencies first.')
                 backend.run([deploy, '--debug' if self.configuration == 'Debug' else '--release', '--compiler-runtime', '--dir', stage, renamed_executable])
                 backend.runtime_dependencies(stage, renamed_executable.name)
@@ -615,7 +660,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
         executables += [p for p in stage.rglob('*') if p.is_file() and p.name == 'QtWebEngineProcess' or p.is_file() and p.suffix.lower() == '.exe' and p != stage / executable]
         text = 'file(GET_RUNTIME_DEPENDENCIES\n RESOLVED_DEPENDENCIES_VAR resolved\n UNRESOLVED_DEPENDENCIES_VAR unresolved\n EXECUTABLES ' + ' '.join(quote(p) for p in executables)
         if libraries: text += '\n LIBRARIES ' + ' '.join(quote(p) for p in libraries)
-        text += '\n DIRECTORIES ' + ' '.join(quote(p) for p in [stage, stage / 'lib', self.prefix / 'debug/bin', self.prefix / 'debug/lib', self.prefix / 'bin', self.prefix / 'lib'])
+        text += '\n DIRECTORIES ' + ' '.join(quote(p) for p in [stage, stage / 'lib', self.prefix / 'debug/bin', self.prefix / 'debug/lib', self.prefix / 'bin', self.prefix / 'lib', *self.system_prefixes.values(), *(path / 'lib' for path in self.system_prefixes.values()), *(path / 'bin' for path in self.system_prefixes.values())])
         text += '\n PRE_EXCLUDE_REGEXES "api-ms-.*" "ext-ms-.*" "^libc\\\\.so.*" "^libm\\\\.so.*" "^libpthread.*" "^libdl.*" "^librt.*" "^ld-linux.*"\n POST_EXCLUDE_REGEXES ".*[Ss][Yy][Ss][Tt][Ee][Mm]32/.*"\n)\n'
         text += 'if(unresolved)\n message(FATAL_ERROR "Unresolved runtime dependencies: ${unresolved}")\nendif()\n'
         text += 'foreach(lib IN LISTS resolved)\n file(INSTALL "${lib}" DESTINATION ' + quote(stage if self.system == 'windows' else stage / 'lib') + ' FOLLOW_SYMLINK_CHAIN)\nendforeach()\n'
@@ -636,6 +681,11 @@ def present_entry(entry: dict, root: Path = ROOT, system: str | None = None,
 
 def installed_entry(entry: dict, entries: list[dict], root: Path = ROOT, system: str | None = None,
                     architecture_name: str | None = None) -> bool:
+    platform = system or host()
+    arch = architecture_name or target_architecture(platform)
+    mapping = inspect_system_install(entry, platform, [arch])
+    if mapping['compatible']:
+        return True
     tag = (system or host()) + '-' + (architecture_name or target_architecture(system or host()))
     state = root / 'libraries/native' / tag
     receipt = state / 'prepared.json'
@@ -643,7 +693,7 @@ def installed_entry(entry: dict, entries: list[dict], root: Path = ROOT, system:
     saved = json.loads(receipt.read_text()).get(entry['name'], {})
     if saved.get('library_build_type') != 'Release': return False
     triplet = native_triplet(system or host(), architecture_name)
-    if not (state / 'installed' / triplet / 'share/Qt6/Qt6Config.cmake').is_file(): return False
+    if entry['name'] == 'qt' and not (state / 'installed' / triplet / 'share/Qt6/Qt6Config.cmake').is_file(): return False
     if entry['name'] == 'hdilib-vulkan' and not (state / 'hdilib/lib/cmake/HDILib/HDILibConfig.cmake').is_file(): return False
     ports = PORTS.get(entry['name'], []) if not (entry['name'] == 'cups' and (system or host()) == 'windows') else []
     for port in ports:

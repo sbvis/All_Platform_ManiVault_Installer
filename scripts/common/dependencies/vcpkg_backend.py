@@ -15,6 +15,8 @@ ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / "
 sys.path.insert(0, str(ROOT))
 from installer_runtime.common import locking as fcntl
 from installer_runtime.common.dependency_config import manifest_data, version_environment
+from installer_runtime.common.performance import automatic_jobs, vcpkg_parallelism
+from installer_runtime.common.system_install import inspect_system_install
 
 BASELINE = 'afa249f12f52ed8a3b919f195495ba8b330288d1'
 REPOSITORY = 'https://github.com/microsoft/vcpkg.git'
@@ -76,7 +78,6 @@ def output_roots(entry: dict) -> list[Path]:
 
 def dependency_order(name: str, entries: list[dict]) -> list[str]:
     by_name = {entry['name']: entry for entry in entries}
-    by_name['qt'] = {'name': 'qt', 'requires': []}
     result, visiting, visited = [], set(), set()
     def visit(current):
         if current in visiting:
@@ -87,8 +88,6 @@ def dependency_order(name: str, entries: list[dict]) -> list[str]:
             raise ValueError('Unknown prerequisite: ' + current)
         visiting.add(current)
         requirements = list(by_name[current].get('requires', []))
-        if current == 'qads':
-            requirements.append('qt')
         for requirement in requirements:
             visit(requirement)
         visiting.remove(current)
@@ -103,9 +102,9 @@ def prepare_ports(root: Path, libraries: Path, entries: list[dict], qt_version: 
     overlay = libraries / '.vcpkg/ports'
     overlay.mkdir(parents=True, exist_ok=True)
     all_entries = [entry for entry in entries if entry['name'] not in EXTERNAL]
-    qt = {'name': 'qt', 'version': qt_version, 'script': 'build_qt_universal.sh', 'requires': [],
-          'artifacts': [], 'linkage': 'shared'}
-    for entry in [qt, *all_entries]:
+    qt_entry = next((item for item in all_entries if item['name'] == 'qt'), None)
+    qt_system = inspect_system_install(qt_entry, 'macos', ['x86_64', 'arm64']) if qt_entry else {'compatible': False}
+    for entry in all_entries:
         port = overlay / ('mv-' + entry['name'])
         port.mkdir(exist_ok=True)
         recipe = port / 'recipe'
@@ -142,19 +141,22 @@ def prepare_ports(root: Path, libraries: Path, entries: list[dict], qt_version: 
             visit('hdilib-vulkan')
         versions = version_environment([item for item in entries if item['name'] in required])
         plan = dict(entry, versions=versions, qt_version=qt_version if entry['name'] in {'qt', 'qads'} else None)
+        if entry['name'] == 'qads' and qt_system['compatible']:
+            plan['system_qt_prefix'] = qt_system['prefix']
         # Qt preparation and the shell manager must describe the same defaults;
         # an unset default must not invalidate every previously cached package.
         defaults = {'DEPENDENCY_BUILD_TYPE': 'Release', 'DEPENDENCY_MIN_MACOS_VERSION': '12.0',
                     'DEPENDENCY_ARCHS': 'x86_64;arm64'}
         plan['environment'] = {key: os.environ.get(key) or value for key, value in defaults.items()}
-        if os.environ.get('QT_EXTRA_MODULES'):
-            plan['environment']['QT_EXTRA_MODULES'] = os.environ['QT_EXTRA_MODULES']
-        plan['outputs'] = [str(path) for path in output_roots(entry)] if entry['name'] != 'qt' else [f'qt/{qt_version}/macos']
+        qt_entry = next((item for item in entries if item['name'] == 'qt'), None)
+        qt_extra_modules = ((qt_entry.get('recipe') or {}).get('extra_modules') if qt_entry else '') or os.environ.get('QT_EXTRA_MODULES', '')
+        if qt_extra_modules:
+            plan['environment']['QT_EXTRA_MODULES'] = qt_extra_modules
+        plan['outputs'] = [str(path) for path in output_roots(entry)]
         (recipe / '.manivault-root').write_text('Recipe workspace\n')
         (recipe / 'plan.json').write_text(json.dumps(plan, sort_keys=True, indent=2) + '\n')
-        dependencies = ['mv-' + name for name in entry.get('requires', []) if name not in EXTERNAL]
-        if entry['name'] == 'qads':
-            dependencies.append('mv-qt')
+        dependencies = ['mv-' + name for name in entry.get('requires', []) if name not in EXTERNAL
+                        and not (name == 'qt' and qt_system['compatible'])]
         (port / 'vcpkg.json').write_text(json.dumps({'name': 'mv-' + entry['name'],
             'version-string': entry['version'], 'description': 'ManiVault universal ' + entry['name'],
             'supports': 'osx', 'dependencies': dependencies}, indent=2) + '\n')
@@ -275,11 +277,17 @@ def remove_installed(libraries: Path, name: str) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--name', required=True)
+    parser.add_argument('--name')
+    parser.add_argument('--names', help='Space or comma separated registered libraries to prepare in one vcpkg invocation')
     parser.add_argument('--force', action='store_true', help='Rebuild instead of restoring a cached package')
     parser.add_argument('--manifest', type=Path, default=ROOT / 'installer_database/dependencies.json')
     parser.add_argument('--qt-version', default=os.environ.get('QT_VERSION', '6.10.3'))
     args = parser.parse_args()
+    names = (args.names or args.name or '').replace(',', ' ').split()
+    if not names:
+        parser.error('provide --name or --names')
+    if len(set(names)) != len(names):
+        raise ValueError('Dependency names must be unique in a batch.')
     libraries = Path(os.environ.get('LIBRARIES_ROOT', ROOT / 'libraries')).resolve()
     (libraries / '.vcpkg').mkdir(parents=True, exist_ok=True)
     lock = (libraries / '.vcpkg/backend.lock').open('a+')
@@ -288,11 +296,18 @@ def main() -> int:
     except BlockingIOError:
         raise RuntimeError('Another dependency preparation is running; wait for it to finish and retry.')
     entries = manifest_data(args.manifest)['dependencies']
-    if args.name in EXTERNAL:
+    if set(names) & EXTERNAL:
         raise ValueError('HDILib continues to use its existing build script')
-    if args.name != 'qt' and args.name not in {entry['name'] for entry in entries}:
-        raise ValueError('Unknown dependency: ' + args.name)
-    selected = dependency_order(args.name, entries)
+    unknown = set(names) - {entry['name'] for entry in entries}
+    if unknown:
+        raise ValueError('Unknown dependency: ' + ', '.join(sorted(unknown)))
+    qt_entry = next((entry for entry in entries if entry['name'] == 'qt'), None)
+    if qt_entry:
+        args.qt_version = qt_entry['version']
+    selected = list(dict.fromkeys(name for requested_name in names for name in dependency_order(requested_name, entries)))
+    qt_system = inspect_system_install(qt_entry, 'macos', ['x86_64', 'arm64']) if qt_entry else {'compatible': False}
+    if qt_system['compatible']:
+        selected = [name for name in selected if name != 'qt']
     overlay = prepare_ports(ROOT, libraries, entries, args.qt_version)
     binary = bootstrap(libraries)
     architecture = 'arm64' if os.uname().machine == 'arm64' else 'x64'
@@ -312,13 +327,18 @@ def main() -> int:
     manifest_root.mkdir(parents=True, exist_ok=True)
     manifest_file = manifest_root / 'vcpkg.json'
     requested = set(json.loads(manifest_file.read_text()).get('dependencies', [])) if manifest_file.exists() else set()
-    available = {'mv-qt', *('mv-' + entry['name'] for entry in entries if entry['name'] not in EXTERNAL)}
-    requested = (requested & available) | {'mv-' + args.name}
+    available = {'mv-' + entry['name'] for entry in entries if entry['name'] not in EXTERNAL}
+    requested = (requested & available) | {'mv-' + name for name in names}
+    if qt_system['compatible']:
+        requested.discard('mv-qt')
     manifest_file.write_text(json.dumps({'name': 'manivault-dependencies', 'version-string': '1',
                                         'dependencies': sorted(requested)}, indent=2) + '\n')
     cache = libraries / '.vcpkg/binary-cache'
     cache.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, VCPKG_DISABLE_METRICS='1', VCPKG_MAX_CONCURRENCY=os.environ.get('BUILD_JOBS', '2'))
+    total_jobs = int(os.environ.get('BUILD_JOBS') or os.environ.get('CMAKE_BUILD_PARALLEL_LEVEL') or automatic_jobs())
+    port_jobs, compiler_jobs = vcpkg_parallelism(total_jobs)
+    env = dict(os.environ, VCPKG_DISABLE_METRICS='1', VCPKG_MAX_CONCURRENCY=str(port_jobs),
+               BUILD_JOBS=str(compiler_jobs), CMAKE_BUILD_PARALLEL_LEVEL=str(compiler_jobs))
     env.pop('VCPKG_FEATURE_FLAGS', None)
     if args.force:
         env['MANIVAULT_VCPKG_FORCE'] = '1'
@@ -326,8 +346,9 @@ def main() -> int:
         env.pop('MANIVAULT_VCPKG_FORCE', None)
     env.setdefault('VCPKG_BINARY_SOURCES', f'clear;files,{cache},readwrite')
     if args.force:
-        run([binary, 'remove', f'mv-{args.name}:{triplet}', '--classic', '--recurse',
-             '--x-install-root=' + str(installed), '--overlay-triplets=' + str(triplets)], env=env)
+        for name in names:
+            run([binary, 'remove', f'mv-{name}:{triplet}', '--classic', '--recurse',
+                 '--x-install-root=' + str(installed), '--overlay-triplets=' + str(triplets)], env=env)
     try:
         run([binary, 'install', *(['--no-binarycaching'] if args.force else []), '--triplet=' + triplet, '--x-manifest-root=' + str(manifest_root),
              '--overlay-ports=' + str(overlay), '--overlay-triplets=' + str(triplets),
@@ -336,7 +357,7 @@ def main() -> int:
         # A prerequisite can fail before the requested port starts. Surface its
         # recipe logs in the interface instead of looking only at the request.
         errors = list((binary.parent / 'buildtrees').glob('mv-*/universal-build-err.log'))
-        failed_tree = max(errors, key=lambda path: path.stat().st_mtime).parent if errors else binary.parent / 'buildtrees' / ('mv-' + args.name)
+        failed_tree = max(errors, key=lambda path: path.stat().st_mtime).parent if errors else binary.parent / 'buildtrees' / ('mv-' + names[0])
         for name in ['universal-build-out.log', 'universal-build-err.log']:
             log = failed_tree / name
             if log.is_file():

@@ -48,7 +48,7 @@ macOS produces a universal Intel and Apple Silicon DMG. For projects that build 
 
 ### Linux
 
-Build Linux x64 release packages on Ubuntu 22.04 and ARM64 packages on Ubuntu 24.04 to keep each glibc baseline compatible with newer distributions. Install the compiler, Python environment, Qt WebEngine, and Vulkan development prerequisites:
+Build Linux x64 release packages on Ubuntu 22.04 and ARM64 packages on Ubuntu 24.04 to keep each glibc baseline compatible with newer distributions. Install the compiler, Python environment, Qt build, and Vulkan development prerequisites:
 
 ```sh
 sudo apt-get update
@@ -93,6 +93,10 @@ The same actions work on all three operating systems. Folder browsing, opening f
 
 - **macOS:** custom vcpkg ports wrap the existing universal recipes. The pinned prebuilt Qt kit and established Mac build and DMG pipeline are retained.
 - **Windows/Linux:** pinned vcpkg manifests use native ports, with custom ports where necessary to preserve the requested source or patch. Qt is built for the native toolchain; its first build can be substantial. Release dependencies are built once per configuration and reused from binary caches.
+- **Qt modules:** Qt is a registered library in the shared dependency list. Its defaults cover only the requested Base, Declarative, Core5Compat, Multimedia, Positioning, SerialPort, SVG, Tools, WebChannel, and WebEngine modules. Required Qt build helpers are resolved as transitive build dependencies. Add a Qt module only when needed in its library settings, or through `QT_EXTRA_MODULES` using space- or comma-separated vcpkg module names (for example `qtcharts`). The same defaults and option apply on macOS, Windows, and Linux.
+- **System installs:** Open a library's settings, enable **Prefer a compatible system install**, and choose its install prefix. Add or remove required components with the component chips; Qt starts with its registered component set, and other libraries can define their own checks. The installer checks the version, configured components, and target architecture; if the mapping is incomplete or incompatible, it reports why and uses the managed build. Turning off the preference keeps the managed version available from cache.
+- **Build speed:** **Build options → Parallel jobs** offers Auto or 1–32 workers. Auto accounts for available memory and CPU limits. vcpkg divides the total budget between independent packages and compiler workers to avoid multiplying parallelism accidentally, and macOS sends independent registered libraries through one dependency graph so vcpkg can schedule them together. CMake builds use Ninja on Windows, macOS, and Linux; upstream Makefile/Autotools recipes keep their required native build tools and still use parallel jobs.
+- **Version switching:** Qt's registered version is shared across profiles. Changing it updates affected project requirements and default Qt folders; previous version folders remain cached.
 - **HDILib:** remains outside vcpkg as a directly built dependency. Its prerequisites, including the patched Kompute port, are prepared first.
 - **Source pins:** remain separately registered, version-checked, and patched before project configuration.
 

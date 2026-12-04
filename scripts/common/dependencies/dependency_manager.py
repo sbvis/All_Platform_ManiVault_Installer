@@ -18,6 +18,8 @@ ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / "
 sys.path.insert(0, str(ROOT))
 from installer_runtime.common import locking as fcntl
 from installer_runtime.common.dependency_config import manifest_data, version_environment, receipts, identity, save_receipt
+from installer_runtime.common.platform import host
+from installer_runtime.common.system_install import inspect_system_install
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPTS_ROOT = ROOT / "scripts"
@@ -81,6 +83,9 @@ def artifact_path(value: str) -> Path:
 
 
 def missing_artifacts(item: dict[str, object], architectures: list[str], *, verify_identity: bool = True) -> list[str]:
+    system = inspect_system_install(item, host(), architectures)
+    if system['compatible']:
+        return []
     missing: list[str] = []
     saved = receipts(LIBRARIES_ROOT).get(str(item["name"]), {})
     if verify_identity and saved and saved.get("identity") != item.get("_identity", saved.get("identity")):
@@ -200,8 +205,47 @@ def main() -> int:
             print("Dependency builds are disabled; all selected outputs were verified.")
             return 0
 
+        pending_vcpkg: list[dict[str, object]] = []
+
+        def flush_vcpkg_batch() -> int:
+            if not pending_vcpkg:
+                return 0
+            names = [str(entry["name"]) for entry in pending_vcpkg]
+            print(f"▶ Preparing {len(names)} independent libraries together: {', '.join(names)}", flush=True)
+            command = [sys.executable, str(SCRIPT_DIR / "vcpkg_backend.py"),
+                       "--names", " ".join(names), "--manifest", str(args.manifest)]
+            if args.mode == "always":
+                command.append("--force")
+            build_env = dict(os.environ, **version_environment(items))
+            completed = subprocess.run(command, cwd=SCRIPTS_ROOT, env=build_env, check=False)
+            if completed.returncode:
+                print(f"✗ Dependency batch failed with exit code {completed.returncode}. Retry Build dependencies to resume; verified outputs and package caches are reused.", file=sys.stderr)
+                return completed.returncode
+            for entry in pending_vcpkg:
+                missing = missing_artifacts(entry, architectures, verify_identity=False)
+                if missing:
+                    print(f"✗ {entry['name']} completed but expected artifacts are missing:", file=sys.stderr)
+                    for path in missing:
+                        print(f"  - {path}", file=sys.stderr)
+                    return 1
+                save_receipt(LIBRARIES_ROOT, entry, items)
+                print(f"✓ {entry['name']} {entry['version']}: verified")
+            pending_vcpkg.clear()
+            return 0
+
         for item in ordered:
             name, version = str(item["name"]), str(item.get("version", "unspecified"))
+            if name == "hdilib-vulkan" and pending_vcpkg:
+                status = flush_vcpkg_batch()
+                if status:
+                    return status
+            system = inspect_system_install(item, host(), architectures)
+            if system['compatible']:
+                save_receipt(LIBRARIES_ROOT, item, items)
+                print(f"✓ {name} {version}: using compatible system install at {system['prefix']}")
+                continue
+            if system['configured']:
+                print(f"System install for {name} is unavailable ({system['reason']}); using the managed build.")
             missing = missing_artifacts(item, architectures)
             if args.mode == "if-missing" and not missing:
                 print(f"✓ {name} {version}: artifacts present")
@@ -243,6 +287,9 @@ def main() -> int:
                     backup.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(source_root), str(backup))
                     print(f"Preserved previous {name} source and outputs in {backup}", flush=True)
+            if name != "hdilib-vulkan" and os.environ.get("MANIVAULT_VCPKG_RECIPE") != "1":
+                pending_vcpkg.append(item)
+                continue
             completed = subprocess.run(command, cwd=SCRIPTS_ROOT, env=build_env, check=False)
             if completed.returncode:
                 print(f"✗ {name} failed with exit code {completed.returncode}. Retry Build dependencies to resume; verified outputs are reused.", file=sys.stderr)
@@ -257,6 +304,10 @@ def main() -> int:
                 return 1
             save_receipt(LIBRARIES_ROOT, item, items)
             print(f"✓ {name} {version}: verified")
+
+        status = flush_vcpkg_batch()
+        if status:
+            return status
 
         print("Dependency handling complete.")
         return 0

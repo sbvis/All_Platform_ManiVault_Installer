@@ -688,10 +688,15 @@ input[readonly] {
 .dependency-state.ready {
   color: var(--success);
 }
+.dependency-state.system {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
 .dependency-details {
   color: var(--muted);
   font-size: 11px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-top: 3px;
@@ -709,6 +714,22 @@ input[readonly] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.system-install-info { position: relative; font-size: 11px; }
+.system-install-info summary { cursor: pointer; color: var(--accent); }
+.system-install-info[open] { flex-basis: 100%; line-height: 1.4; }
+.system-install-info span { display: block; max-width: 62ch; padding: 4px 0; overflow-wrap: anywhere; }
+.build-option-help { display: block; max-width: 52ch; margin-top: 5px; line-height: 1.4; }
+.component-editor { min-width: 0; }
+.component-picker > summary { cursor: pointer; color: var(--ink); font-size: 12px; font-weight: 500; }
+.component-picker[open] > summary { margin-bottom: 10px; }
+.component-tag-list { display: flex; flex-wrap: wrap; gap: 5px; max-height: 180px; overflow-y: auto; padding: 2px; }
+.component-tag { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-alt); color: var(--ink); font-size: 11px; cursor: pointer; }
+.component-tag span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.component-tag span:last-child { color: var(--muted); font-size: 14px; line-height: 1; }
+.component-tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.component-add-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.component-add-row input { flex: 1 1 220px; min-width: 0; }
+.component-editor-status { display: block; min-height: 1em; margin-top: 5px; line-height: 1.4; }
 .dependency-actions {
   display: flex;
   align-items: center;
@@ -1043,6 +1064,11 @@ input[readonly] {
 .field label {
   font-size: 12px;
   font-weight: 500;
+}
+.form-help {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
 }
 .field input,
 .field select {

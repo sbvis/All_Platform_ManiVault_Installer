@@ -35,6 +35,14 @@ QT_DIR="${QT_DIR:-$LIBRARIES_ROOT/qt/$QT_VERSION/macos}"
 DEPENDENCY_BUILD_MODE="${DEPENDENCY_BUILD_MODE:-if-missing}"
 
 MODULES_MARKER="$QT_DIR/.manivault-opensource-modules-$QT_VERSION"
+DEFAULT_QT_MODULES="qt5compat qtmultimedia qtpositioning qtserialport qtsvg qttools qtwebchannel qtwebengine"
+REQUESTED_QT_MODULES="$DEFAULT_QT_MODULES ${QT_EXTRA_MODULES:-}"
+for requested_module in $REQUESTED_QT_MODULES; do
+    [[ "$requested_module" =~ ^qt[a-zA-Z0-9]+$ ]] || {
+        echo "Invalid additional Qt module name: $requested_module" >&2
+        exit 1
+    }
+done
 
 AQTVENV="$LIBRARIES_ROOT/.tools/aqtinstall"
 AQTBIN="$AQTVENV/bin/aqt"
@@ -121,12 +129,20 @@ verify_qt() {
     return "$missing"
 }
 
+marker_matches_requested_modules() {
+    [ -f "$MODULES_MARKER" ] || return 1
+    local requested installed
+    requested="$(printf '%s\n' $REQUESTED_QT_MODULES | sort -u)"
+    installed="$(sed -n '/^Installed add-on modules:$/,/^$/p' "$MODULES_MARKER" | sed '1d;$d' | sort -u)"
+    [ -n "$installed" ] && [ "$installed" = "$requested" ]
+}
+
 # ---------------------------------------------------------------------------
 # Reuse an existing complete installation when possible.
 # ---------------------------------------------------------------------------
 
 if [ "$DEPENDENCY_BUILD_MODE" = "if-missing" ] \
-    && [ -f "$MODULES_MARKER" ] \
+    && marker_matches_requested_modules \
     && verify_qt; then
 
     echo "Qt $QT_VERSION and its open-source modules are already installed."
@@ -140,8 +156,8 @@ fi
 
 if [ "$DEPENDENCY_BUILD_MODE" = "skip" ]; then
 
-    if [ ! -f "$MODULES_MARKER" ]; then
-        echo "Qt $QT_VERSION open-source modules are missing." >&2
+    if ! marker_matches_requested_modules; then
+        echo "Qt $QT_VERSION does not have the requested module set." >&2
         echo "Run Build dependencies first." >&2
         exit 1
     fi
@@ -312,7 +328,9 @@ while IFS= read -r module; do
 
     # Keep downloads focused on modules used by the projects. Extra permitted
     # modules can be requested explicitly without changing this script.
-    case " ${QT_EXTRA_MODULES:-} qtwebengine qtwebchannel qtpositioning qtserialport qtimageformats qtsvg qtshadertools " in
+    # Keep macOS aqt modules aligned with the native Windows/Linux Qt ports.
+    # Add other aqt module names with QT_EXTRA_MODULES when a project needs them.
+    case " $REQUESTED_QT_MODULES " in
         *" $module "*) QT_MODULES+=("$module") ;;
     esac
 

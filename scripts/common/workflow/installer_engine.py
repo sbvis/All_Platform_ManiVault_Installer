@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import builtins
+import concurrent.futures
 import datetime as dt
 import json
 import os
@@ -27,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 from installer_runtime.common.platform import host, process_tree, target_architecture
 from installer_runtime.common.performance import automatic_jobs
 from installer_runtime.common.dependency_config import version_environment
+from installer_runtime.common.system_install import inspect_system_install
 from installer_runtime.common.portable_paths import display_text, portable_path
 from installer_runtime.common.database import load_database as open_database_store, append_log_row, save_database, ensure_log_schema
 
@@ -38,6 +40,18 @@ LIVE_RUNTIME_DIR: Path | None = None
 RUN_FINALIZED = False
 ACTIVE_CHILD: subprocess.Popen[str] | None = None
 ENGINE_PAUSED = False
+
+
+def system_install_prefixes(entries: list[dict[str, Any]], platform_name: str,
+                            architectures: list[str]) -> dict[str, str]:
+    """Resolve compatible, user-mapped system installs concurrently."""
+    configured = [entry for entry in entries if (entry.get("recipe") or {}).get("system", {}).get("enabled")]
+    if not configured:
+        return {}
+    workers = min(8, len(configured))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda entry: (entry["name"], inspect_system_install(entry, platform_name, architectures)), configured))
+    return {name: result["prefix"] for name, result in results if result["compatible"]}
 
 
 def emit(*args: Any, **kwargs: Any) -> None:
@@ -387,6 +401,16 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
     }
     manifest_entries = json.loads(dependency_manifest.read_text())["dependencies"]
     env_values.update(version_environment(manifest_entries))
+    system_architectures = ([arch.strip() for arch in env_values["ARCHS"].split(";") if arch.strip()]
+                            if host() == "macos" else
+                            [arch.strip() for arch in val(project, "Windows architectures", "x64;arm64").split(";") if arch.strip()]
+                            if host() == "windows" else [target_architecture("linux")])
+    mapped_system = system_install_prefixes(manifest_entries, host(), system_architectures)
+    env_values["MANIVAULT_SYSTEM_PREFIXES"] = json.dumps(mapped_system, separators=(",", ":"))
+    if mapped_system:
+        env_values["CMAKE_PREFIX_PATH"] = os.pathsep.join([*mapped_system.values(), os.environ.get("CMAKE_PREFIX_PATH", "")]).rstrip(os.pathsep)
+    if "qt" in mapped_system:
+        env_values["QT_DIR"] = mapped_system["qt"]
     temp_dir = dependency_manifest.parent
     temp_dir.mkdir(parents=True, exist_ok=True)
     env_path = temp_dir / "project.env"
@@ -399,6 +423,7 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
         context_project["DMG output directory"] = env_values["OUTPUT_DIR"]
     (temp_dir / "native-context.json").write_text(json.dumps({"profile": profile, "project": context_project,
         "repositories": repos_for(profile, repo_rows), "assets": asset, "signing_configured": signing_configured,
+        "system_prefixes": mapped_system,
         "output_directory": env_values["OUTPUT_DIR"], "signing_output_directory": public_output}, indent=2) + "\n")
     env_path.write_text("\n".join(f"{key}={shlex.quote(str(value))}" for key, value in env_values.items()) + "\n", encoding="utf-8")
     return env_path, source
@@ -617,6 +642,7 @@ def install_dependencies(dependency_path: Path, project: dict[str, Any], mode: s
     env = os.environ.copy()
     env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + env.get("PATH", "")
     env["LIBRARIES_ROOT"] = str(ROOT / "libraries")
+    manifest_entries = json.loads(dependency_path.read_text())["dependencies"]
     if host() == "macos":
         run_logged(["bash", str(SCRIPTS / "platforms/macos/dependencies/check_host.sh")], cwd=ROOT, env=env, logs=logs, stage="dependency prerequisites")
     if not selected and val(project, "Profile ID") != "workspace":
@@ -633,12 +659,14 @@ def install_dependencies(dependency_path: Path, project: dict[str, Any], mode: s
             run_logged([sys.executable, str(SCRIPTS / "common/dependencies/install_source.py"), str(pin["name"])], cwd=ROOT, env=env, logs=logs, stage="install source")
     if host() != "macos":
         context = dependency_path.parent / "native-dependencies.json"
-        context.write_text(json.dumps({"project": project, "profile": val(project, "Profile ID", "workspace")}))
         targets = native_architectures(project)
         for index, arch in enumerate(targets):
             target_started = dt.datetime.now(dt.timezone.utc)
             record_target_progress(2, arch, "running", index, len(targets), target_started)
             emit(f"Preparing external libraries for {arch} in Release mode.", flush=True)
+            mapped_system = system_install_prefixes(manifest_entries, host(), [arch])
+            context.write_text(json.dumps({"project": project, "profile": val(project, "Profile ID", "workspace"),
+                                          "system_prefixes": mapped_system}))
             run_logged([sys.executable, str(SCRIPTS / "common/native_backend.py"), "dependencies", "--context", str(context),
                         "--manifest", str(dependency_path), "--mode", mode, "--architecture", arch,
                         *(["--selected", selected] if selected else [])],
@@ -648,24 +676,21 @@ def install_dependencies(dependency_path: Path, project: dict[str, Any], mode: s
         return
     qt_version = val(project, "Qt version", "6.10.3")
     qt_dir = absolute(val(project, "Qt directory"), ROOT / "libraries" / "qt" / qt_version / "macos")
+    mapped_system = system_install_prefixes(manifest_entries, "macos", [arch.strip() for arch in val(project, "Architectures", "arm64;x86_64").split(";") if arch.strip()])
+    qt_dir = Path(mapped_system.get("qt", qt_dir))
     env.update({"SCRIPTS_ROOT": str(SCRIPTS), "DEPENDENCY_MANIFEST_FILE": str(dependency_path),
                 "DEPENDENCY_PROJECT_ARCHS": val(project, "Architectures", "arm64;x86_64"), "PROFILE_NAME": val(project, "Profile ID"),
                 "LIBRARIES_ROOT": str(ROOT / "libraries"), "QT_VERSION": qt_version,
                 "QT_DIR": str(qt_dir), "DEPENDENCY_BUILD_MODE": mode})
-    env.update(version_environment(json.loads(dependency_path.read_text())["dependencies"]))
+    env.update(version_environment(manifest_entries))
+    if mapped_system:
+        env["MANIVAULT_SYSTEM_PREFIXES"] = json.dumps(mapped_system, separators=(",", ":"))
+        env["CMAKE_PREFIX_PATH"] = os.pathsep.join([*mapped_system.values(), env.get("CMAKE_PREFIX_PATH", "")]).rstrip(os.pathsep)
     if selected:
         env["DEPENDENCIES"] = selected
-    # Qt is the build toolchain prerequisite for QADS. Provision it first;
-    # the dependency manager then keeps the manifest's existing order intact.
-    qt_command = (["bash", str(SCRIPTS / "platforms/macos/dependencies/build_qt_universal.sh")]
-                  if mode == "skip" else
-                  [sys.executable, str(SCRIPTS / "common/dependencies/vcpkg_backend.py"),
-                   "--name", "qt", "--manifest", str(dependency_path), "--qt-version", qt_version,
-                   *(["--force"] if mode == "always" else [])])
-    # Individual library actions let vcpkg resolve Qt only when required (QADS).
-    # Full project preparation also provisions Qt for the application itself.
-    if not selected:
-        run_logged(qt_command, cwd=ROOT, env=env, logs=logs, stage=f"{stage}: Qt {qt_version}")
+    # Qt is a registered library. Its project requirements and prerequisite
+    # links determine when the normal dependency manager prepares it.
+
     run_logged(["bash", str(SCRIPTS / "common/dependencies" / "run_dependency_manager.sh"),
                 "--manifest", str(dependency_path), "--mode", mode, *(["--dependencies", selected] if selected else [])], cwd=ROOT, env=env,
                logs=logs, stage=stage)
@@ -898,7 +923,7 @@ def main() -> int:
     clean_group.add_argument("--clean", dest="skip_clean", action="store_false")
     parser.add_argument("--dependency-mode", choices=("if-missing", "always", "skip"))
     parser.add_argument("--run-id", help="Use a caller-provided ID to group this operation and its activity")
-    parser.add_argument("--jobs", type=int, choices=range(0, 9), default=0)
+    parser.add_argument("--jobs", type=int, choices=range(0, 33), default=0)
     parser.add_argument("--dependency")
     parser.add_argument("--dependency-kind", choices=("recipe", "pin"))
     parser.add_argument("--dependency-plan", help="Confirmed dependency removal order as JSON")

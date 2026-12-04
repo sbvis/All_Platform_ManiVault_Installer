@@ -1,5 +1,11 @@
 {
-  "columns": ["Profile ID", "Dependency", "Kind", "Version", "Required"],
+  "columns": [
+    "Profile ID",
+    "Dependency",
+    "Kind",
+    "Version",
+    "Required"
+  ],
   "records": [
     {
       "Profile ID": "cytosplore-viewer-2026",
@@ -706,6 +712,62 @@
       "Dependency": "openssl",
       "Kind": "recipe",
       "Version": "3.6.5",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-viewer-2026",
+      "Dependency": "qt",
+      "Kind": "recipe",
+      "Version": "6.10.3",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-viewer-master",
+      "Dependency": "qt",
+      "Kind": "recipe",
+      "Version": "6.10.3",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-patchseq-100",
+      "Dependency": "qt",
+      "Kind": "recipe",
+      "Version": "6.10.3",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-patchseq-master",
+      "Dependency": "qt",
+      "Kind": "recipe",
+      "Version": "6.10.3",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-viewer-500",
+      "Dependency": "qt",
+      "Kind": "recipe",
+      "Version": "6.10.3",
+      "Required": true
+    },
+    {
+      "Profile ID": "manivault-151",
+      "Dependency": "qt",
+      "Kind": "recipe",
+      "Version": "6.10.3",
+      "Required": true
+    },
+    {
+      "Profile ID": "manivault-master",
+      "Dependency": "qt",
+      "Kind": "recipe",
+      "Version": "6.10.3",
+      "Required": true
+    },
+    {
+      "Profile ID": "cytosplore-evoviewer",
+      "Dependency": "qt",
+      "Kind": "recipe",
+      "Version": "6.10.3",
       "Required": true
     }
   ]

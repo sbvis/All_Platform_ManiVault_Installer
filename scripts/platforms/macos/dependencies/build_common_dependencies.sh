@@ -43,11 +43,9 @@ esac
 bash "$SCRIPTS_ROOT/platforms/macos/dependencies/check_host.sh"
 source "$SCRIPTS_ROOT/platforms/macos/config/dependency_build.sh"
 
-# Provision Qt as a toolchain prerequisite. The manager below still installs
-# manifest dependencies in their declared prerequisite order.
+# Qt is installed by the dependency manager from its normal registered entry,
+# with the same prerequisite ordering and status shown in the UI on every OS.
 export LIBRARIES_ROOT DEPENDENCY_BUILD_MODE QT_DIR
-bash "$SCRIPT_DIR/build_qt_universal.sh"
-
 manager_args=(--mode "$DEPENDENCY_BUILD_MODE")
 if [ -n "${DEPENDENCY_MANIFEST_FILE:-}" ]; then
     manager_args+=(--manifest "$DEPENDENCY_MANIFEST_FILE")
