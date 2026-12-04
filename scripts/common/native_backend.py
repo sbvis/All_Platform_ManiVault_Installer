@@ -146,9 +146,17 @@ def native_manifest(entries: list[dict], system: str, qt_version: str, baseline:
         else:
             specs.append(name)
     overrides = [{'name': name, 'version': qt_version} for name in dict.fromkeys(qt_ports)]
+    if qt_ports and 'qtshadertools' not in qt_ports:
+        # qtdeclarative builds the shader tool as a host dependency. It is not
+        # one of the selected public Qt ports, so vcpkg otherwise resolves the
+        # newest release (6.11.3 in the reported build) beside Qt 6.10.3 and
+        # configures it against an incompatible Qt base. Keep this tool on the
+        # same release as the registered Qt library on every native platform.
+        overrides.append({'name': 'qtshadertools', 'version': qt_version})
     if 'qttools' in dependencies:
         # qttools uses this build helper; keep it on the same release as Qt itself.
-        overrides.append({'name': 'qtlanguageserver', 'version': qt_version})
+        if 'qtlanguageserver' not in qt_ports:
+            overrides.append({'name': 'qtlanguageserver', 'version': qt_version})
         # Qt 6.10.3's Markdown flag contract predates MD4C 0.6.0's GFM additions.
         overrides.append({'name': 'md4c', 'version': '0.5.3'})
     for entry in entries:
