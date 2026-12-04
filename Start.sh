@@ -6,7 +6,9 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 if [ -n "${PYTHON:-}" ]; then
     if ! "$PYTHON" -c 'import sys; raise SystemExit(sys.version_info < (3,10))' >/dev/null 2>&1; then
-        echo 'ManiVault Studio needs Python 3.10 or newer. The selected PYTHON is not compatible.' >&2
+        echo 'Python 3.10 or newer was not found.' >&2
+        echo 'Install Python 3.10 or newer and make it available on PATH, or set PYTHON to its executable.' >&2
+        echo 'Then run the ManiVault Studio launcher again.' >&2
         exit 1
     fi
     exec "$PYTHON" "$ROOT/Start.py" "$@"
@@ -16,5 +18,7 @@ for candidate in "$ROOT/.venv/bin/python" python3 python3.14 python3.13 python3.
         exec "$candidate" "$ROOT/Start.py" "$@"
     fi
 done
-echo 'ManiVault Studio needs Python 3.10 or newer.' >&2
+echo 'Python 3.10 or newer was not found.' >&2
+echo 'Install Python 3.10 or newer and make it available on PATH.' >&2
+echo 'Then run the ManiVault Studio launcher again.' >&2
 exit 1
