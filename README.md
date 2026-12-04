@@ -2,6 +2,9 @@
 
 One interface for preparing dependencies, building configured ManiVault projects, and creating an installer for the computer running it.
 
+![ManiVault Installer dashboard in light mode](docs/images/installer-dashboard-light.png#gh-light-mode-only)
+![ManiVault Installer dashboard in dark mode](docs/images/installer-dashboard-dark.png#gh-dark-mode-only)
+
 | Platform | Launcher | Installer output |
 | --- | --- | --- |
 | macOS | `Start.command` | Universal Intel + Apple Silicon DMG |
@@ -140,6 +143,10 @@ Dry runs describe the selected host's workflow without downloading, compiling, o
 ## Organization and verification
 
 Application code is under `installer_runtime/`, shared build code under `scripts/common/`, and platform implementations under `scripts/platforms/`. The root launchers are entrypoints. See the [folder map](docs/structure.md).
+
+## License
+
+The source code in this repository is licensed under the GNU Lesser General Public License v3.0; see [LICENSE](LICENSE). Third-party dependencies, project artwork, and other materials may carry separate terms. Their notices are included with the relevant project materials under `installer_materials/projects/*/license/`.
 
 Run `python -m unittest discover -s tests` for unit and fixture integration checks. CI runs them on macOS, Windows, and Ubuntu, including a real small CMake build. The native validation workflow prepares the pinned dependency graph on all three systems for dependency-affecting changes and weekly, compiling uncached packages on their native host and reusing ABI-checked package caches when available. Its manual release run builds and packages the selected project on each native host.
 
