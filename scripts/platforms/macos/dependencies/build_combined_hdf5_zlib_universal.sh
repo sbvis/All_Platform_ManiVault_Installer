@@ -13,12 +13,23 @@ mkdir -p "${LIBRARIES_ROOT}"
 cd "${LIBRARIES_ROOT}"
 
 download_tarball() {
-    local url="$1" archive="$2"
+    local url="$1" archive="$2" expected_sha256="${3:-}" actual_sha256
     if [ -f "$archive" ] && gzip -t "$archive" >/dev/null 2>&1 && tar -tzf "$archive" >/dev/null 2>&1; then
-        echo "Using verified source archive: $archive"
-        return
+        if [ -n "$expected_sha256" ]; then
+            actual_sha256="$(shasum -a 256 "$archive" | awk '{print $1}')"
+            if [ "$actual_sha256" != "$expected_sha256" ]; then
+                echo "Discarding source archive with an unexpected SHA-256: $archive" >&2
+                rm -f "$archive"
+            else
+                echo "Using verified source archive: $archive"
+                return
+            fi
+        else
+            echo "Using verified source archive: $archive"
+            return
+        fi
     fi
-    if [ -e "$archive" ]; then
+    if [ -f "$archive" ]; then
         echo "Discarding invalid source archive: $archive"
         rm -f "$archive"
     fi
@@ -35,6 +46,14 @@ download_tarball() {
         echo "Download failed: $url did not provide a valid .tar.gz source archive." >&2
         return 1
     fi
+    if [ -n "$expected_sha256" ]; then
+        actual_sha256="$(shasum -a 256 "$temporary" | awk '{print $1}')"
+        if [ "$actual_sha256" != "$expected_sha256" ]; then
+            rm -f "$temporary"
+            echo "Download failed: SHA-256 mismatch for $url" >&2
+            return 1
+        fi
+    fi
     mv "$temporary" "$archive"
 }
 
@@ -45,7 +64,9 @@ ZLIB_VERSION="${ZLIB_VERSION:-1.3.1}"
 ZLIB_DIR="zlib-${ZLIB_VERSION}"
 
 if [ ! -d "${ZLIB_DIR}" ]; then
-    download_tarball "https://zlib.net/fossils/zlib-${ZLIB_VERSION}.tar.gz" "zlib-${ZLIB_VERSION}.tar.gz"
+    ZLIB_SHA256=""
+    [ "$ZLIB_VERSION" != "1.3.1" ] || ZLIB_SHA256="9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"
+    download_tarball "https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz" "zlib-${ZLIB_VERSION}.tar.gz" "$ZLIB_SHA256"
     tar -xzf zlib-${ZLIB_VERSION}.tar.gz
     rm zlib-${ZLIB_VERSION}.tar.gz
 fi
