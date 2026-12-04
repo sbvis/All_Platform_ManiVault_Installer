@@ -37,6 +37,13 @@ def main() -> int:
     for item in enabled_closure(data.get("dependencies", [])):
         if item.get("linkage") not in {"shared", "both"}:
             continue
+        # Qt's manifest runtime artifact is its complete SDK prefix. Flattening
+        # every dylib from that tree into Contents/Frameworks also copies
+        # optional Qt plugins (Quick3D, SQL drivers, etc.) with dependencies
+        # that are intentionally absent from this installation. macdeployqt
+        # deploys the Qt frameworks and plugins actually needed by the app.
+        if item.get("name") == "qt":
+            continue
         for value in item.get("runtimeArtifacts", []):
             relative = Path(value)
             if relative.parts and relative.parts[0] in {"libs", "libraries"}:

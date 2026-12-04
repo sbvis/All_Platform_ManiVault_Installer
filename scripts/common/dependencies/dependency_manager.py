@@ -259,14 +259,12 @@ def main() -> int:
             if not script.is_file():
                 print(f"✗ {name}: build script not found: {script}", file=sys.stderr)
                 return 2
-            # vcpkg resolves and stages each recipe's prerequisites in its
-            # isolated install tree. They are not published under
-            # LIBRARIES_ROOT until the batch completes, so checking their
-            # regular artifact paths here incorrectly rejects a valid build.
-            # Keep this guard for direct/legacy builds, where prerequisites
-            # must already be present in the shared library tree.
-            if (not args.dry_run and
-                    (name == "hdilib-vulkan" or os.environ.get("MANIVAULT_VCPKG_RECIPE") == "1")):
+            # vcpkg resolves and stages prerequisites in its isolated install
+            # tree. They are not published under LIBRARIES_ROOT until the
+            # batch completes, so only direct/legacy builds should check the
+            # shared artifact paths here.
+            uses_vcpkg = name != "hdilib-vulkan" and os.environ.get("MANIVAULT_VCPKG_RECIPE") != "1"
+            if not args.dry_run and not uses_vcpkg:
                 for requirement in item.get("requires", []):
                     dependency = by_name[str(requirement)]
                     if not artifacts_present(dependency, architectures):
