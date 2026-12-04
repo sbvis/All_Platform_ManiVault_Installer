@@ -23,8 +23,15 @@ if [ "${#missing[@]}" -gt 0 ]; then
     echo "Missing build tools: ${missing[*]}. Install CMake, Ninja and pkg-config (brew install cmake ninja pkg-config), then retry." >&2
     exit 1
 fi
-jobs="${BUILD_JOBS:-2}"
-case "$jobs" in 1|2|3|4|5|6|7|8) ;; *) echo "Build jobs must be between 1 and 8." >&2; exit 1 ;; esac
+if [ -n "${BUILD_JOBS:-}" ]; then
+    jobs="$BUILD_JOBS"
+else
+    jobs="$(PYTHONPATH="$WORKSPACE_ROOT${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'from installer_runtime.common.performance import automatic_jobs; print(automatic_jobs())' 2>/dev/null || echo 2)"
+fi
+case "$jobs" in
+    1|[2-9]|[1-2][0-9]|3[0-2]) ;;
+    *) echo "Build jobs must be an integer from 1 to 32." >&2; exit 1 ;;
+esac
 root="${LIBRARIES_ROOT:-$WORKSPACE_ROOT/libraries}"
 mkdir -p "$root"
 free_kb=$(df -Pk "$root" | awk 'NR==2 {print $4}')

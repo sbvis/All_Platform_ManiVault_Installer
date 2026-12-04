@@ -1353,8 +1353,26 @@ function renderDependencies() {
               ? "Missing"
               : "Paused";
       const blockers = item.requiredBy || [];
-      const canUninstall = item.installed || item.present;
-      return `<article class="dependency-row" style="--row-index:${index}"><div><div class="dependency-main"><span class="dependency-name">${esc(item.name)}</span><span class="dependency-state ${item.installed ? "ready" : ""}">${item.installed ? "Installed" : item.present ? "Needs rebuild" : "Not installed"}</span></div><div class="dependency-details"><button data-conflict onclick="editDependencyVersion(${original})" title="Change version">${esc(item.version || "Set version")}</button><span class="type-label">${esc(kind)}</span><span class="usage-count" title="${esc((item.projects || []).map((p) => `${p.name}: ${p.version}`).join(" · ") || "No projects require this dependency")}">${(item.projects || []).length} projects</span></div></div><div class="dependency-actions"><button class="btn ${canUninstall ? "danger" : "primary"}" data-conflict onclick="dependencyAction(${original},'${canUninstall ? "uninstall" : "install"}')" ${item.installed && blockers.length ? `title="Review dependent libraries: ${esc(blockers.join(", "))}"` : ""}>${canUninstall ? "Uninstall" : "Install"}</button><button class="btn icon-action" data-conflict onclick="manageDependency(${original})" aria-label="Settings for ${esc(item.name)}" title="Settings">⚙</button>${canUninstall ? "" : `<button class="btn danger icon-action" data-conflict onclick="removeLibrary(${original})" aria-label="Remove ${esc(item.name)} from catalog" title="Remove registration">×</button>`}</div></article>`;
+      const system = item.systemInstall || {};
+      const usingSystem = Boolean(system.compatible);
+      const managedPresent = Boolean(item.present) && !usingSystem;
+      const canUninstall = Boolean(item.installed) && managedPresent;
+      const primaryOperation = item.installed ? "uninstall" : "install";
+      const visibleState = usingSystem
+        ? "System ready"
+        : item.installed
+          ? "Ready"
+          : item.present
+            ? "Needs rebuild"
+            : item.enabled
+              ? "Not installed"
+              : "Paused";
+      const installDetail = system.configured
+        ? usingSystem
+          ? `Using compatible system install: ${system.prefix}`
+          : `System install unavailable: ${system.reason}. The managed build will be used.`
+        : "";
+      return `<article class="dependency-row" style="--row-index:${index}"><div><div class="dependency-main"><span class="dependency-name">${esc(item.name)}</span><span class="dependency-state ${item.installed ? "ready" : ""} ${usingSystem ? "system" : ""}">${visibleState}</span></div><div class="dependency-details"><button data-conflict onclick="editDependencyVersion(${original})" title="Change version">${esc(item.version || "Set version")}</button><span class="type-label">${esc(kind)}</span><span class="usage-count" title="${esc((item.projects || []).map((p) => `${p.name}: ${p.version}`).join(" · ") || "No projects require this dependency")}">${(item.projects || []).length} projects</span>${installDetail ? `<details class="system-install-info"><summary>${usingSystem ? "System install" : "System fallback · Why?"}</summary><span>${esc(installDetail)}</span></details>` : ""}</div></div><div class="dependency-actions"><button class="btn ${canUninstall ? "danger" : "primary"}" data-conflict onclick="dependencyAction(${original},'${usingSystem ? "install" : primaryOperation}')" ${usingSystem ? `disabled title="${esc(installDetail)}"` : item.installed && blockers.length ? `title="Review dependent libraries: ${esc(blockers.join(", "))}"` : ""}>${usingSystem ? "Using system" : item.installed ? "Uninstall" : item.present ? "Rebuild" : "Install"}</button>${managedPresent && !item.installed ? `<button class="btn danger" data-conflict onclick="dependencyAction(${original},'uninstall')" title="Remove the outdated managed files">Remove</button>` : ""}<button class="btn icon-action" data-conflict onclick="manageDependency(${original})" aria-label="Settings for ${esc(item.name)}" title="Settings">⚙</button>${item.installed || item.present ? "" : `<button class="btn danger" data-conflict onclick="removeLibrary(${original})" title="Remove ${esc(item.name)} from the library catalog">Remove</button>`}</div></article>`;
     })
     .join("");
 }
@@ -1556,7 +1574,11 @@ function projectUsageFields(item, versionOnly = false) {
     fields.push({
       notice: `Used by ${projects.length} project${projects.length === 1 ? "" : "s"}: ${projects.map((p) => p.name).join(", ")}`,
     });
-  if (item)
+  if (item?.name === "qt")
+    fields.push({
+      notice: "Qt is shared across these profiles. Changing its registered version updates each project's Qt requirement and default install folder.",
+    });
+  else if (item)
     fields.push({
       name: "Update projects",
       label: "When the version changes",
@@ -1606,6 +1628,8 @@ function editDependencyVersion(index) {
           "imagemagick",
         ].includes(item.name)
           ? "Release version"
+          : item.name === "qt"
+            ? "Qt release version"
           : item.name === "hdf5-zlib"
             ? "Library versions"
             : "Version, tag or commit",
@@ -1651,6 +1675,7 @@ async function removeLibrary(index) {
 function manageDependency(index) {
   const item = (dependencyState.items || [])[index];
   if (!item) return;
+  const systemInstall = item.recipe?.system || {};
   if (item.kind === "pin") {
     newPinnedDependency(item.name, item);
     return;
@@ -1704,10 +1729,51 @@ function manageDependency(index) {
       },
       {
         name: "Enabled",
-        label: "Build this library",
+        label: "Use in project builds",
         checkbox: true,
         value: item.enabled,
       },
+      {
+        section: "Use an existing system install",
+        help: "When enabled, the installer checks the mapped install's version and target architecture. An incompatible mapping falls back to the managed build.",
+      },
+      {
+        name: "System install enabled",
+        label: "Prefer a compatible system install",
+        checkbox: true,
+        value: Boolean(systemInstall.enabled),
+      },
+      {
+        name: "System install prefix",
+        label: "System install folder",
+        value: systemInstall.prefix || "",
+        placeholder: "For example: /usr/local or C:\\Qt\\6.10.3\\msvc2022_64",
+        path: true,
+        wide: true,
+      },
+      {
+        name: "System install components",
+        label: item.name === "qt" ? "Required Qt components" : "Required system components",
+        tags: true,
+        value: Array.isArray(systemInstall.components)
+          ? systemInstall.components
+          : item.defaultSystemComponents || [],
+        wide: true,
+        help: item.name === "qt"
+          ? "These components must exist in a mapped system Qt install. This list does not change the managed Qt module set. Add CMake package names such as Qt6Charts."
+          : "Optional checks for a mapped install. Add CMake package, pkg-config, or library names that this library needs.",
+      },
+      ...(item.name === "qt"
+        ? [{
+            name: "Qt extra modules",
+            label: "Additional Qt modules",
+            value: item.recipe?.extra_modules || "",
+            placeholder: "Leave blank to use the default set. Example: qtcharts",
+            help: "Module names are shared across macOS, Windows, and Linux. Separate multiple names with commas or spaces.",
+            multiline: true,
+            wide: true,
+          }]
+        : []),
       {
         name: "Linkage",
         label: "Library type",
@@ -2182,6 +2248,11 @@ function dialog(title, fields, kind = "") {
         return `<details class="field wide"><summary>${esc(f.label)}</summary><div class="project-checks">${f.options.map((option) => `<label class="check"><input type="checkbox" data-multiple name="${esc(f.name)}" value="${esc(option[1])}" ${(f.value || []).includes(option[1]) ? "checked" : ""}>${esc(option[0])}</label>`).join("")}</div></details>`;
       if (f.checkbox)
         return `<div class="field wide"><label class="check"><input type="checkbox" name="${esc(f.name)}" ${f.value ? "checked" : ""}> ${esc(f.label)}</label></div>`;
+      const fieldId = f.refs
+        ? "refInput"
+        : f.path
+          ? `path-${f.name}`
+          : `field-${f.name.replace(/[^a-z0-9]/gi, "-")}`;
       const listField = f.multiline && f.name !== "Recipe JSON";
       let fieldValue = f.value || "";
       if (listField) {
@@ -2189,8 +2260,10 @@ function dialog(title, fields, kind = "") {
           fieldValue = JSON.parse(fieldValue).join("\n");
         } catch {}
       }
-      const input = f.multiline
-        ? `<textarea name="${esc(f.name)}" rows="4" ${f.required ? "required" : ""} placeholder="${listField ? "One item per line" : ""}">${esc(fieldValue)}</textarea>`
+      const input = f.tags
+        ? `<div class="component-editor" data-component-editor id="${esc(fieldId)}"><div class="component-tag-list" data-component-list aria-label="Selected components"></div><div class="component-add-row"><input id="${esc(fieldId)}-input" data-component-input aria-label="Add ${esc(f.label)}" placeholder="Type a component name"><button type="button" class="btn" onclick="addSystemComponent('${esc(fieldId)}')">Add</button><button type="button" class="btn" onclick="clearSystemComponents('${esc(fieldId)}')" title="Remove all selected components">Clear all</button></div><small class="component-editor-status" data-component-status role="status" aria-live="polite"></small><input type="hidden" name="${esc(f.name)}" data-component-values value="${esc(JSON.stringify(Array.isArray(f.value) ? f.value : []))}"></div>`
+        : f.multiline
+        ? `<textarea name="${esc(f.name)}" rows="4" ${f.required ? "required" : ""} placeholder="${esc(f.placeholder || (listField ? "One item per line" : ""))}">${esc(fieldValue)}</textarea>`
         : f.refs
           ? `<div class="ref-picker"><input id="refInput" data-release="${releaseOnly}" name="${esc(f.name)}" list="githubRefOptions" value="${esc(f.value || "")}" ${f.required ? "required" : ""}><button type="button" class="btn" onclick="fetchGitHubRefChoices()">Fetch GitHub refs</button><datalist id="githubRefOptions"></datalist><small id="githubRefStatus" class="small wide" hidden>Fetch available branches and tags or type a commit.</small></div>`
           : f.options
@@ -2203,20 +2276,17 @@ function dialog(title, fields, kind = "") {
                 .join("")}</select>`
             : f.path
               ? `<div class="path-field"><input id="path-${esc(f.name)}" name="${esc(f.name)}" value="${esc(f.value || "")}" ${f.required ? "required" : ""}><button type="button" class="btn" onclick="browsePath('${esc(f.name)}')" title="Choose this folder">Choose…</button><button type="button" class="btn" onclick="openPath('${esc(f.name)}')" title="Open this folder">Open folder</button></div>`
-              : `<input name="${esc(f.name)}" value="${esc(f.value || "")}" ${f.required ? "required" : ""} ${f.readonly ? "readonly" : ""}>`;
-      const fieldId = f.refs
-        ? "refInput"
-        : f.path
-          ? `path-${f.name}`
-          : `field-${f.name.replace(/[^a-z0-9]/gi, "-")}`;
+          : `<input name="${esc(f.name)}" value="${esc(f.value || "")}" ${f.required ? "required" : ""} ${f.readonly ? "readonly" : ""} ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ""}>`;
       const accessibleInput =
-        f.refs || f.path
+        f.refs || f.path || f.tags
           ? input
           : input.replace(
               /^(<input|<select|<textarea)/,
               `$1 id="${esc(fieldId)}"`,
             );
-      const field = `<div class="field ${f.wide ? "wide" : ""}"><label for="${esc(fieldId)}">${esc(f.label)}</label>${accessibleInput}</div>`;
+      if (f.tags)
+        return `<details class="field wide component-picker"><summary>${esc(f.label)} · ${(Array.isArray(f.value) ? f.value.length : 0)} selected</summary>${accessibleInput}${f.help ? `<small class="form-help">${esc(f.help)}</small>` : ""}</details>`;
+      const field = `<div class="field ${f.wide ? "wide" : ""}"><label for="${esc(fieldId)}">${esc(f.label)}</label>${accessibleInput}${f.help ? `<small class="form-help">${esc(f.help)}</small>` : ""}</div>`;
       return (dialogKind === "project-edit" &&
         ![
           "Display name",
@@ -2284,6 +2354,77 @@ function dialog(title, fields, kind = "") {
     });
   }
   $("#dialog").showModal();
+  $("#form").querySelectorAll("[data-component-editor]").forEach((editor) => {
+    renderSystemComponentEditor(editor);
+    editor.querySelector("[data-component-list]")?.addEventListener("click", (event) => {
+      const removeButton = event.target.closest("[data-remove-component]");
+      if (removeButton) removeSystemComponent(editor.id, removeButton.dataset.removeComponent);
+    });
+    editor.querySelector("[data-component-input]")?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        addSystemComponent(editor.id);
+      }
+    });
+  });
+}
+function systemComponentValues(editor) {
+  try {
+    const values = JSON.parse(editor.querySelector("[data-component-values]")?.value || "[]");
+    return Array.isArray(values) ? values : [];
+  } catch {
+    return [];
+  }
+}
+function renderSystemComponentEditor(editor) {
+  const hidden = editor.querySelector("[data-component-values]");
+  const components = systemComponentValues(editor);
+  hidden.value = JSON.stringify(components);
+  const summary = editor.closest("details")?.querySelector("summary");
+  if (summary) summary.textContent = `${summary.dataset.componentLabel || summary.textContent.split(" · ")[0]} · ${components.length} selected`;
+  if (summary && !summary.dataset.componentLabel) summary.dataset.componentLabel = summary.textContent.split(" · ")[0];
+  editor.querySelector("[data-component-list]").innerHTML = components.map((component) =>
+    `<button type="button" class="component-tag" data-remove-component="${esc(component)}" aria-label="Remove ${esc(component)}" title="Remove ${esc(component)}"><span>${esc(component)}</span><span aria-hidden="true">×</span></button>`,
+  ).join("");
+}
+function addSystemComponent(editorId) {
+  const editor = document.getElementById(editorId);
+  if (!editor) return;
+  const input = editor.querySelector("[data-component-input]");
+  const added = input.value.split(/[,;\n]+/).map((value) => value.trim()).filter(Boolean);
+  if (!added.length) return;
+  const invalid = added.find((value) => !/^[A-Za-z0-9_.:+-]{1,120}$/.test(value));
+  const status = editor.querySelector("[data-component-status]");
+  if (invalid) {
+    status.textContent = `“${invalid}” is not a valid component name. Use letters, numbers, dots, underscores, colons, plus signs, or hyphens.`;
+    input.focus();
+    return;
+  }
+  const current = systemComponentValues(editor);
+  const values = [...new Set([...current, ...added])];
+  const addedCount = values.length - current.length;
+  editor.querySelector("[data-component-values]").value = JSON.stringify(values);
+  input.value = "";
+  status.textContent = addedCount ? `${addedCount} component${addedCount === 1 ? "" : "s"} added.` : "Those components are already selected.";
+  renderSystemComponentEditor(editor);
+  input.focus();
+}
+function removeSystemComponent(editorId, component) {
+  const editor = document.getElementById(editorId);
+  if (!editor) return;
+  editor.querySelector("[data-component-values]").value = JSON.stringify(
+    systemComponentValues(editor).filter((value) => value !== component),
+  );
+  editor.querySelector("[data-component-status]").textContent = `${component} removed.`;
+  renderSystemComponentEditor(editor);
+}
+function clearSystemComponents(editorId) {
+  const editor = document.getElementById(editorId);
+  if (!editor) return;
+  editor.querySelector("[data-component-values]").value = "[]";
+  editor.querySelector("[data-component-status]").textContent = "All components removed.";
+  renderSystemComponentEditor(editor);
+  editor.querySelector("[data-component-input]")?.focus();
 }
 function applyUiPreferences() {
   const theme = localStorage.getItem("uiTheme") || "system",
@@ -2789,6 +2930,11 @@ async function saveEntry(event) {
     )
   )
     return;
+  if (dialogKind === "dependency-version" && values.Name === "qt") {
+    const currentQt = (dependencyState.items || []).find((item) => item.name === "qt");
+    if (currentQt && values["Version / commit"] !== currentQt.version &&
+        !confirm(`Change the registered Qt version from ${currentQt.version} to ${values["Version / commit"]}? This updates every project requirement using the current Qt pin. Existing version folders stay cached.`)) return;
+  }
   formSaving = true;
   $("#dialogSubmit").disabled = true;
   try {
@@ -2955,7 +3101,7 @@ document.addEventListener("visibilitychange", () => {
 });
 function buildJobs() {
   const saved = Number(localStorage.getItem("buildJobs") || 0);
-  return [0, 1, 2, 4, 8].includes(saved) ? saved : 0;
+  return [0, 1, 2, 4, 8, 12, 16, 24, 32].includes(saved) ? saved : 0;
 }
 $("#buildJobs").value = String(buildJobs());
 const savedMode = localStorage.getItem("dependencyMode");

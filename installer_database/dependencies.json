@@ -73,6 +73,18 @@
       "Source URL": "https://github.com/OpenPrinting/cups.git"
     },
     {
+      "Name": "qt",
+      "Version / commit": "6.10.3",
+      "Enabled": true,
+      "Linkage": "shared",
+      "Build Script": "build_qt_universal.sh",
+      "Artifacts JSON": "[\"libraries/qt/6.10.3/macos\"]",
+      "Runtime Files JSON": "[\"libraries/qt/6.10.3/macos\"]",
+      "Requires JSON": "[]",
+      "Recipe JSON": "{}",
+      "Source URL": "https://www.qt.io/"
+    },
+    {
       "Name": "qads",
       "Version / commit": "5.1.1",
       "Enabled": true,
@@ -80,7 +92,7 @@
       "Build Script": "build_qtadvanceddocking_universal.sh",
       "Artifacts JSON": "[\"libraries/qads/build_universal/lib/libqtadvanceddocking-qt6.dylib\"]",
       "Runtime Files JSON": "[\"libraries/qads/build_universal/lib/libqtadvanceddocking-qt6.dylib\"]",
-      "Requires JSON": "[]",
+      "Requires JSON": "[\"qt\"]",
       "Recipe JSON": "{\"source\":{\"url\":\"https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git\",\"ref\":\"v5.1.1\",\"commit\":\"023ce95934fecfd4cf5c672c9c404fabe0f54923\"}}",
       "Source URL": "https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git"
     },

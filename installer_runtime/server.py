@@ -476,10 +476,28 @@ def collect_installers() -> list[dict[str, Any]]:
 def dependency_catalog() -> dict[str, Any]:
     """Combine built library recipes and verified shared source pins for the UI."""
     libraries_root = ROOT / "libraries"
-    entries = entries_from_rows(read_rows("Dependencies"))
+    dependency_rows = read_rows("Dependencies")
+    entries = entries_from_rows(dependency_rows)
+    entries_by_name = {entry["name"]: entry for entry in entries}
     installed_versions = receipts(libraries_root)
+    requirements = read_rows("ProjectDependencies")
+    projects = {str(project["Profile ID"]): project for project in read_rows("Projects")}
+    platform = host()
+    if platform == "macos":
+        architectures = sorted({arch.strip() for project in projects.values()
+                                for arch in str(project.get("Architectures") or "arm64;x86_64").split(";") if arch.strip()})
+    elif platform == "windows":
+        architectures = sorted({arch.strip() for project in projects.values()
+                                for arch in str(project.get("Windows architectures") or "x64;arm64").split(";") if arch.strip()})
+    else:
+        architectures = [target_architecture(platform)]
+    from installer_runtime.common.system_install import inspect_system_install, QT_REQUIRED_COMPONENTS
+    def check_system(entry):
+        return entry['name'], inspect_system_install(entry, platform, architectures)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, max(1, len(entries)))) as pool:
+        mapped = dict(pool.map(check_system, entries))
     items: list[dict[str, Any]] = []
-    for row in read_rows("Dependencies"):
+    for row in dependency_rows:
         name = str(row.get("Name") or "").strip()
         if not name:
             continue
@@ -489,18 +507,21 @@ def dependency_catalog() -> dict[str, Any]:
             artifacts = []
         artifact_paths = [ROOT / str(value) for value in artifacts if isinstance(value, str)]
         installed = bool(artifact_paths) and all(
-            path.is_file() or (path.is_dir() and any(child.is_file() for child in path.rglob("*")))
+            path.is_file() or (path.is_dir() and any(path.iterdir()))
             for path in artifact_paths
         )
-        entry = next(entry for entry in entries if entry["name"] == name)
+        entry = entries_by_name[name]
         present = any(path.exists() for path in artifact_paths)
-        if host() != "macos":
+        if platform != "macos":
             from scripts.common.native_backend import installed_entry, present_entry
             installed = installed_entry(entry, entries, ROOT)
             present = present_entry(entry, ROOT)
         saved = installed_versions.get(name)
-        if host() == "macos" and saved and saved.get("identity") != identity(entry, entries):
-            installed = False
+        if platform == "macos":
+            installed = installed and bool(saved) and saved.get("identity") == identity(entry, entries)
+        system_install = mapped.get(name, {'configured': False, 'compatible': False, 'prefix': '', 'reason': ''})
+        if system_install['compatible']:
+            installed = True
         items.append({
             "kind": "recipe", "name": name,
             "version": str(row.get("Version / commit") or "Unpinned"),
@@ -508,6 +529,8 @@ def dependency_catalog() -> dict[str, Any]:
             "linkage": str(row.get("Linkage") or "unknown"),
             "detail": str(row.get("Build Script") or "Generic build recipe"),
             "sourceUrl": str(row.get("Source URL") or DEPENDENCY_SOURCE_URLS.get(name, "")),
+            "systemInstall": system_install,
+            "defaultSystemComponents": list(QT_REQUIRED_COMPONENTS) if name == "qt" else [],
             **{key: json.loads(str(row.get(column) or fallback)) for key, column, fallback in (
                 ("artifacts", "Artifacts JSON", "[]"), ("runtimeArtifacts", "Runtime Files JSON", "[]"),
                 ("requires", "Requires JSON", "[]"), ("recipe", "Recipe JSON", "{}"))},
@@ -556,8 +579,6 @@ def dependency_catalog() -> dict[str, Any]:
         if verified:
             cache_folders[source_name] = {"folder": source_name, "version": expected}
 
-    requirements = read_rows("ProjectDependencies")
-    projects = {str(project["Profile ID"]): project for project in read_rows("Projects")}
     for item in items:
         item["projects"] = [{"id": str(row["Profile ID"]), "name": projects.get(str(row["Profile ID"]), {}).get("Display name", row["Profile ID"]), "version": str(row.get("Version") or "")}
                             for row in requirements if row.get("Dependency") == item["name"] and row.get("Kind") == item["kind"] and str(row.get("Profile ID")) in projects and str(row.get("Required")).lower() in {"true", "1", "yes"}]
@@ -676,6 +697,36 @@ def update_build_dependency(values: dict[str, Any]) -> None:
         raise ValueError(f"Dependency settings contain invalid JSON: {exc}") from exc
     if not all(isinstance(value, list) for value in (artifacts, runtime_files, requires)) or not isinstance(recipe, dict):
         raise ValueError("Dependency outputs and prerequisites must be JSON lists, and the recipe must be a JSON object.")
+    system_prefix = str(values.get("System install prefix", "")).strip()
+    system_enabled = str(values.get("System install enabled", "false")).lower() in {"true", "1", "yes", "on"}
+    if any(char in system_prefix for char in "\r\n\0"):
+        raise ValueError("System install folder cannot contain a newline.")
+    if system_enabled and not system_prefix:
+        raise ValueError("Choose a system install folder, or turn off system install preference.")
+    components_field_supplied = "System install components" in values
+    raw_components = values.get("System install components")
+    existing_system = recipe.get("system") if isinstance(recipe.get("system"), dict) else {}
+    if raw_components is None:
+        raw_components = existing_system.get("components", [])
+    try:
+        system_components = json.loads(raw_components) if isinstance(raw_components, str) else raw_components
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"System component list is invalid: {exc}") from exc
+    if not isinstance(system_components, list) or not all(isinstance(item, str) for item in system_components):
+        raise ValueError("System components must be a list of names.")
+    system_components = list(dict.fromkeys(item.strip() for item in system_components if item.strip()))
+    if any(not re.fullmatch(r"[A-Za-z0-9_.:+-]{1,120}", item) for item in system_components):
+        raise ValueError("System component names may contain letters, numbers, dots, underscores, colons, plus signs, or hyphens.")
+    system_config = {"enabled": system_enabled, "prefix": system_prefix}
+    if components_field_supplied or "components" in existing_system:
+        system_config["components"] = system_components
+    recipe["system"] = system_config
+    if name == "qt":
+        extra_modules = str(values.get("Qt extra modules", "")).strip().replace(",", " ")
+        modules = extra_modules.split()
+        if any(not re.fullmatch(r"qt[a-z0-9]+", module) for module in modules):
+            raise ValueError("Qt module names must look like qtcharts or qtgraphs.")
+        recipe["extra_modules"] = " ".join(dict.fromkeys(modules))
     candidate = {"name": name, "version": version}
     version_environment([candidate])
     if any(not isinstance(value, str) for group in (artifacts, runtime_files, requires) for value in group):
@@ -727,7 +778,20 @@ def update_build_dependency(values: dict[str, Any]) -> None:
             if assigned is not None and (not isinstance(assigned, list) or set(assigned) - {str(row["Profile ID"]) for row in read_rows("Projects")}):
                 raise ValueError("Choose existing projects for this library.")
             update_requirements(workbook, name, "recipe", version, profiles=assigned,
-                                update_versions=str(values.get("Update projects", "false")).lower() in {"true", "1", "yes"})
+                                update_versions=name == "qt" or str(values.get("Update projects", "false")).lower() in {"true", "1", "yes"})
+            if name == "qt" and old_pin != new_pin:
+                project_sheet = workbook["Projects"]
+                project_headers = {str(project_sheet.cell(1, col).value): col for col in range(1, project_sheet.max_column + 1)}
+                for row_index in range(2, project_sheet.max_row + 1):
+                    version_cell = project_sheet.cell(row_index, project_headers["Qt version"])
+                    if str(version_cell.value or "").strip() == old_pin:
+                        version_cell.value = new_pin
+                    directory_header = project_headers.get("Qt directory")
+                    if directory_header:
+                        directory_cell = project_sheet.cell(row_index, directory_header)
+                        current_directory = str(directory_cell.value or "")
+                        if current_directory.startswith(f"libraries/qt/{old_pin}/"):
+                            directory_cell.value = current_directory.replace(f"libraries/qt/{old_pin}/", f"libraries/qt/{new_pin}/", 1)
             save_database(workbook, DB)
         finally:
             workbook.close()
@@ -1100,9 +1164,9 @@ def validate_build_settings(payload: dict[str, Any]) -> tuple[int, str]:
     try:
         jobs = int(raw)
     except (TypeError, ValueError):
-        raise ValueError("Choose Auto or between 1 and 8 build jobs.") from None
-    if isinstance(raw, bool) or str(raw) != str(jobs) or jobs not in range(0, 9):
-        raise ValueError("Choose Auto or between 1 and 8 build jobs.")
+        raise ValueError("Choose Auto or a whole number from 1 to 32 build jobs.") from None
+    if isinstance(raw, bool) or str(raw) != str(jobs) or jobs not in range(0, 33):
+        raise ValueError("Choose Auto or a whole number from 1 to 32 build jobs.")
     mode = str(payload.get("mode", "if-missing"))
     if mode not in {"skip", "always", "if-missing"}:
         raise ValueError("Choose Build missing, Rebuild dependencies, or Use installed dependencies.")

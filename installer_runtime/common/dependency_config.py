@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-VERSION_VARIABLES = {'openssl': 'OPENSSL_VERSION', 'openmp': 'OPENMP_VERSION', 'lz4': 'LZ4_VERSION', 'flann': 'FLANN_VERSION',
+VERSION_VARIABLES = {'qt': 'QT_VERSION', 'openssl': 'OPENSSL_VERSION', 'openmp': 'OPENMP_VERSION', 'lz4': 'LZ4_VERSION', 'flann': 'FLANN_VERSION',
                      'cups': 'CUPS_VERSION', 'qads': 'QADS_TAG', 'fmt': 'FMT_VERSION',
                      'glfw': 'GLFW_VERSION', 'libpng': 'LIBPNG_VERSION', 'imagemagick': 'IMAGEMAGICK_VERSION'}
 
@@ -47,7 +47,12 @@ def identity(entry: dict, entries: list[dict], seen: set | None = None) -> str:
         raise ValueError('Dependency prerequisite cycle: ' + name)
     seen = seen | {name}
     by_name = {item['name']: item for item in entries}
-    value = {key: entry.get(key) for key in ('name', 'version', 'script', 'linkage', 'recipe', 'artifacts', 'runtimeArtifacts')}
+    recipe = dict(entry.get('recipe') or {})
+    # System paths are machine-local preferences. Changing one should select a
+    # different source at install time, not invalidate the managed build cache.
+    recipe.pop('system', None)
+    value = {key: entry.get(key) for key in ('name', 'version', 'script', 'linkage', 'artifacts', 'runtimeArtifacts')}
+    value['recipe'] = recipe
     value['requires'] = {name: identity(by_name[name], entries, seen) for name in entry.get('requires', [])}
     if name == 'hdilib-vulkan':
         # This dependency intentionally bypasses vcpkg. Invalidate its receipt

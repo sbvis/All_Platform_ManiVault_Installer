@@ -15,21 +15,22 @@ APPIMAGE = {
 
 class LinuxPackaging:
     def linux_package(self, stage: Path, executable: str):
+        qt_prefix = getattr(self, 'qt_prefix', self.prefix)
         appdir = self.build / 'AppDir'
         if appdir.exists(): shutil.rmtree(appdir)
         appbin = appdir / 'usr/bin'
         shutil.copytree(stage, appbin)
-        plugins = next((p for p in [self.prefix / 'Qt6/plugins', self.prefix / 'plugins', self.prefix / 'tools/Qt6/plugins'] if p.is_dir()), self.prefix / 'plugins')
+        plugins = next((p for p in [qt_prefix / 'Qt6/plugins', qt_prefix / 'plugins', qt_prefix / 'tools/Qt6/plugins'] if p.is_dir()), qt_prefix / 'plugins')
         if not plugins.is_dir() or not (plugins / 'platforms').is_dir():
             raise RuntimeError('Qt platform plugins are missing; prepare the Qt GUI dependencies first.')
         shutil.copytree(plugins, appbin / 'qtplugins')
         for folder in ['qml', 'translations']:
-            source = next((p for p in [self.prefix / ('translations/Qt6' if folder == 'translations' else 'Qt6/qml'), self.prefix / folder, self.prefix / 'tools/Qt6' / folder] if p.is_dir()), None)
+            source = next((p for p in [qt_prefix / ('translations/Qt6' if folder == 'translations' else 'Qt6/qml'), qt_prefix / folder, qt_prefix / 'tools/Qt6' / folder] if p.is_dir()), None)
             if source: shutil.copytree(source, appbin / folder, dirs_exist_ok=True)
-        helper = next(self.prefix.rglob('QtWebEngineProcess'), None)
+        helper = next(qt_prefix.rglob('QtWebEngineProcess'), None)
         if helper is None: raise RuntimeError('QtWebEngineProcess is missing; prepare Qt WebEngine first.')
         (appbin / 'libexec').mkdir(exist_ok=True); shutil.copy2(helper, appbin / 'libexec/QtWebEngineProcess')
-        resources = next(self.prefix.rglob('qtwebengine_resources.pak'), None)
+        resources = next(qt_prefix.rglob('qtwebengine_resources.pak'), None)
         if resources is None: raise RuntimeError('Qt WebEngine resources are missing.')
         shutil.copytree(resources.parent, appbin / 'resources', dirs_exist_ok=True)
         (appbin / 'qt.conf').write_text('[Paths]\nPrefix=.\nPlugins=qtplugins\nLibraries=lib\nLibraryExecutables=libexec\nData=.\nTranslations=translations\n')

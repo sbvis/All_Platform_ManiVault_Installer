@@ -185,7 +185,7 @@
               ><select
                 id="buildJobs"
                 aria-label="Parallel build jobs"
-                title="Lower parallelism reduces memory use. Use Low memory if a dependency build is killed."
+                title="Auto uses available memory and CPU limits. Higher manual values can use substantial memory. Lower values help if other apps need resources."
                 onchange="localStorage.setItem('buildJobs',this.value)"
               >
                 <option value="0">Auto · memory-aware</option>
@@ -193,7 +193,12 @@
                 <option value="2">Balanced · 2 jobs</option>
                 <option value="4">Fast · 4 jobs</option>
                 <option value="8">High memory · 8 jobs</option>
+                <option value="12">Very fast · 12 jobs</option>
+                <option value="16">Very fast · 16 jobs</option>
+                <option value="24">Workstation · 24 jobs</option>
+                <option value="32">Workstation · 32 jobs</option>
               </select>
+              <span class="small build-option-help">Auto adapts to available memory and CPU limits. Dependency builds split the job budget across independent packages and compiler workers.</span>
               <label
                 class="check plan-option"
                 title="Rehearse saved project settings without downloading dependencies, compiling, or creating an installer. A run record is still saved."

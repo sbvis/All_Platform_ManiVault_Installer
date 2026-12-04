@@ -28,9 +28,10 @@ def build(recipe: Path, buildtrees: Path, package: Path, installed: Path) -> Non
     qt_version = plan['qt_version'] or '6.10.3'
     env = dict(os.environ, **plan.get('environment', {}))
     env.update(plan['versions'])
+    qt_prefix = plan.get('system_qt_prefix') or str(libraries / 'qt' / qt_version / 'macos')
     env.update(dict(LIBRARIES_ROOT=str(libraries),
                SCRIPTS_ROOT=str(recipe / 'scripts'), QT_VERSION=qt_version,
-               QT_DIR=str(libraries / 'qt' / qt_version / 'macos'),
+               QT_DIR=str(qt_prefix),
                MANIVAULT_VCPKG_RECIPE='1',
                DEPENDENCY_BUILD_MODE='always' if env.get('MANIVAULT_VCPKG_FORCE') == '1' else 'if-missing',
                DEPENDENCY_NAME=plan['name'], DEPENDENCY_VERSION=plan['version'],

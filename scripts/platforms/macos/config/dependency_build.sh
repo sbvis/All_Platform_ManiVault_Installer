@@ -20,7 +20,9 @@ MIN_MACOS_VERSION="$DEPENDENCY_MIN_MACOS_VERSION"
 export DEPENDENCY_BUILD_TYPE DEPENDENCY_ARCHS DEPENDENCY_MIN_MACOS_VERSION DEPENDENCY_CMAKE_GENERATOR
 export BUILD_TYPE ARCHS MIN_MACOS_VERSION LIBRARIES_ROOT
 
-# Conservative parallelism keeps dependency builds within laptop memory limits.
-: "${BUILD_JOBS:=2}"
+# Share the application's CPU/memory-aware default with direct shell launches.
+if [ -z "${BUILD_JOBS:-}" ]; then
+    BUILD_JOBS="$(PYTHONPATH="$WORKSPACE_ROOT${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'from installer_runtime.common.performance import automatic_jobs; print(automatic_jobs())' 2>/dev/null || echo 2)"
+fi
 export BUILD_JOBS
 export CMAKE_BUILD_PARALLEL_LEVEL="$BUILD_JOBS"
