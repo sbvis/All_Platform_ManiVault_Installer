@@ -190,6 +190,31 @@ class NativePlatformTests(unittest.TestCase):
             self.assertIn('CPACK_NSIS_DISPLAY_NAME', config)
             self.assertIn('[==[Example App]==]', config)
 
+    def test_windows_package_preflights_all_requested_architectures(self):
+        with tempfile.TemporaryDirectory(prefix='Universal Package Preflight ') as directory, patch.object(native, 'ROOT', Path(directory)):
+            root = Path(directory)
+            project = self.context()['project']
+            project.update({
+                'Windows architectures': 'x64;arm64',
+                'Build root': 'build',
+                'Install directory': 'install',
+                'DMG output directory': 'application',
+                'Executable name': 'Example App',
+                'App bundle': 'ManiVault Studio.app',
+            })
+            context = {'profile': 'example', 'project': project, 'repositories': []}
+            x64 = native.Backend(context, system='windows', architecture_name='x64')
+            runtime = x64.install / x64.configuration
+            runtime.mkdir(parents=True)
+            (runtime / 'ManiVault Studio.exe').touch()
+            sentinel = x64.build / 'installer-stage' / 'previous-payload.txt'
+            sentinel.parent.mkdir(parents=True)
+            sentinel.write_text('leave intact until all architectures are ready')
+            with self.assertRaisesRegex(RuntimeError, 'for arm64'):
+                x64.package()
+            self.assertTrue(sentinel.is_file())
+            self.assertFalse((root / 'build' / 'windows-arm64' / 'installer-stage').exists())
+
     def test_linux_packager_bundles_helper_resources_and_relative_launcher(self):
         with tempfile.TemporaryDirectory(prefix='Linux Package With Spaces ') as directory, patch.object(native, 'ROOT', Path(directory)):
             backend = native.Backend(self.context(), system='linux')
@@ -214,22 +239,25 @@ class NativePlatformTests(unittest.TestCase):
 
     def test_windows_short_build_paths_use_real_same_drive_directory(self):
         from scripts.platforms.windows.workspace import short_build_paths
+        from scripts.common.filesystem import remove_tree
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory); (root / '.manivault-root').touch()
             state = root / 'libraries/native/windows-x64'; state.mkdir(parents=True)
+            work = None
             with self.assertRaisesRegex(RuntimeError, 'fixture failure'):
                 with short_build_paths(state) as flags:
                     buildtrees = Path(flags[0].split('=', 1)[1])
                     packages = Path(flags[1].split('=', 1)[1])
-                    work = root / '.vcpkg-work-short-windows-x64'
-                    self.assertEqual(work.parent, root)
-                    self.assertEqual(buildtrees, work / 'b')
+                    work = buildtrees
+                    self.assertEqual(work.parent, Path(root.anchor) / '.mv')
                     self.assertEqual(packages, work / 'p')
                     self.assertEqual(buildtrees.drive, state.drive)
                     self.assertTrue(work.is_dir())
                     self.assertFalse(work.is_symlink())
+                    self.assertTrue((work / '.manivault-workspace').is_file())
                     raise RuntimeError('fixture failure')
-            self.assertTrue((root / '.vcpkg-work-short-windows-x64').is_dir())
+            if work and work.is_dir():
+                remove_tree(work)
 
     def test_configured_version_pins_do_not_silently_upgrade(self):
         entries = native.manifest_data(ROOT / 'installer_database/dependencies.json')['dependencies']

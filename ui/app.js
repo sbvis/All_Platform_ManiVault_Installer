@@ -3182,26 +3182,62 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 function buildJobs() {
+  const pace = $("#buildPace").value;
+  if (pace === "low-memory") return 1;
+  if (pace !== "custom") return 0;
   const saved = Number(localStorage.getItem("buildJobs") ?? $("#buildJobs").value ?? 0);
   return Number.isInteger(saved) && saved >= 0 && saved <= 128 ? saved : 0;
 }
 function dependencyPackageJobs() {
+  const pace = $("#buildPace").value;
+  if (pace === "low-memory") return 1;
+  if (pace === "libraries") return 128;
+  if (pace !== "custom") return 0;
   const saved = Number(localStorage.getItem("portJobs") ?? $("#portJobs").value ?? 0);
   return Number.isInteger(saved) && saved >= 0 && saved <= 128 ? saved : 0;
 }
 function saveNumericBuildOption(element, key, max) {
+  if (!element.value.trim()) {
+    element.setCustomValidity("");
+    localStorage.removeItem(key);
+    return;
+  }
   const value = Number(element.value);
-  if (!Number.isInteger(value) || value < 0 || value > max) {
-    element.setCustomValidity(`Enter a whole number from 0 to ${max}.`);
+  if (!Number.isInteger(value) || value < 1 || value > max) {
+    element.setCustomValidity(`Enter a whole number from 1 to ${max}, or leave it blank for Automatic.`);
     element.reportValidity();
-    element.value = String(Number(localStorage.getItem(key)) || 0);
+    element.value = localStorage.getItem(key) || "";
     return;
   }
   element.setCustomValidity("");
   localStorage.setItem(key, String(value));
 }
-$("#buildJobs").value = String(buildJobs());
-$("#portJobs").value = String(dependencyPackageJobs());
+function savedBuildPace() {
+  const saved = localStorage.getItem("buildPace");
+  if (["balanced", "libraries", "low-memory", "custom"].includes(saved)) return saved;
+  const priorLimits = [localStorage.getItem("buildJobs"), localStorage.getItem("portJobs")]
+    .map(Number)
+    .some((value) => Number.isInteger(value) && value > 0);
+  return priorLimits ? "custom" : "balanced";
+}
+function syncBuildPace() {
+  const pace = $("#buildPace").value;
+  const custom = pace === "custom";
+  $("#customBuildLimits").hidden = !custom;
+  const descriptions = {
+    balanced: "Automatically chooses a safe worker limit from this computer’s available CPU and memory.",
+    libraries: "Uses the same safe total worker budget, but assigns more workers to independent libraries.",
+    "low-memory": "Builds one task at a time to reduce memory use. Builds take longer.",
+    custom: "Set maximums below. Automatic values remain available by leaving a field blank.",
+  };
+  $("#buildPaceHelp").textContent = descriptions[pace] || descriptions.balanced;
+  localStorage.setItem("buildPace", pace);
+}
+$("#buildPace").value = savedBuildPace();
+$("#buildJobs").value = localStorage.getItem("buildJobs") || "";
+$("#portJobs").value = localStorage.getItem("portJobs") || "";
+syncBuildPace();
+$("#buildPace").addEventListener("change", syncBuildPace);
 $("#verboseBuild").checked = localStorage.getItem("verboseBuild") === "true";
 $("#buildJobs").addEventListener("change", (event) => saveNumericBuildOption(event.target, "buildJobs", 128));
 $("#portJobs").addEventListener("change", (event) => saveNumericBuildOption(event.target, "portJobs", 128));

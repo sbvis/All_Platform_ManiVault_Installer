@@ -180,37 +180,49 @@
               </div>
             </div>
             <details class="build-tuning">
-              <summary>Build options</summary>
-              <label for="buildJobs">Compiler jobs</label
-              ><input
-                id="buildJobs"
-                type="number"
-                min="0"
-                max="128"
-                step="1"
-                value="0"
-                inputmode="numeric"
-                aria-label="Compiler job limit"
-                title="0 automatically chooses a memory-aware limit from available RAM and CPU capacity. Set 1–128 to choose a limit."
-              />
-              <span class="small build-option-help">0 = Auto. Choose 1–128 compiler workers. Automatic mode uses available memory and CPU limits.</span>
-              <label for="portJobs">Dependency package workers</label
-              ><input
-                id="portJobs"
-                type="number"
-                min="0"
-                max="128"
-                step="1"
-                value="0"
-                inputmode="numeric"
-                aria-label="Dependency package worker limit"
-                title="0 automatically balances independent dependency packages against compiler workers. Manual values are capped by the compiler job limit."
-              />
-              <span class="small build-option-help">0 = Auto. Increase to build more independent libraries at once; the worker limit is bounded by the compiler job limit.</span>
+              <summary>Build speed and resource use</summary>
+              <label for="buildPace">Build pace</label>
+              <select id="buildPace" aria-describedby="buildPaceHelp">
+                <option value="balanced">Recommended · balance speed and memory</option>
+                <option value="libraries">Build more libraries at once</option>
+                <option value="low-memory">Low memory · one task at a time</option>
+                <option value="custom">Custom worker limits</option>
+              </select>
+              <span class="small build-option-help" id="buildPaceHelp">Automatically chooses a safe worker limit from this computer’s available CPU and memory.</span>
+              <div id="customBuildLimits" class="build-custom-limits" hidden>
+                <label for="buildJobs">Maximum compile workers</label
+                ><input
+                  id="buildJobs"
+                  type="number"
+                  min="1"
+                  max="128"
+                  step="1"
+                  value=""
+                  placeholder="Automatic"
+                  inputmode="numeric"
+                  aria-label="Maximum compile workers"
+                  title="Leave blank to choose a limit from available CPU and memory."
+                />
+                <span class="small build-option-help">Leave blank for Automatic, or enter 1–128.</span>
+                <label for="portJobs">Libraries built at once</label
+                ><input
+                  id="portJobs"
+                  type="number"
+                  min="1"
+                  max="128"
+                  step="1"
+                  value=""
+                  placeholder="Automatic"
+                  inputmode="numeric"
+                  aria-label="Libraries built at once"
+                  title="Leave blank to automatically balance libraries against compile workers."
+                />
+                <span class="small build-option-help">Leave blank for Automatic. The total worker budget is never exceeded.</span>
+              </div>
               <label class="check" title="Print full CMake and Ninja commands for project builds.">
-                <input type="checkbox" id="verboseBuild" /> Detailed build output
+                <input type="checkbox" id="verboseBuild" /> Show detailed build commands
               </label>
-              <span class="small build-option-help">Detailed output helps diagnose build failures and creates longer logs.</span>
+              <span class="small build-option-help">Useful for troubleshooting; logs are larger.</span>
               <label
                 class="check plan-option"
                 title="Rehearse saved project settings without downloading dependencies, compiling, or creating an installer. A run record is still saved."

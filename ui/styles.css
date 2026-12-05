@@ -1743,6 +1743,15 @@ body:not([data-view="build"]) .project-workspace {
   margin-top: 6px;
   font-size: 11px;
 }
+.build-tuning .build-custom-limits {
+  margin: 10px 0 4px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-alt);
+}
+.build-tuning .build-custom-limits[hidden] { display: none; }
+.build-tuning .build-option-help { line-height: 1.45; }
 .build-tuning label.check {
   display: flex;
   align-items: center;

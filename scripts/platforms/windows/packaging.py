@@ -1,10 +1,64 @@
 """Windows Qt deployment output packaged as an NSIS setup executable."""
 from pathlib import Path
+import base64
 import shutil
 import subprocess
 import uuid
 from scripts.common.filesystem import remove_tree
 from scripts.common.packaging import publish_installer
+
+
+def uninstall_process_commands(executable: str) -> list[str]:
+    """Ask the app to close before NSIS removes files locked by Windows."""
+    process_name = Path(executable).name.removesuffix(Path(executable).suffix).replace("'", "''")
+    if not process_name:
+        return []
+    probe_script = (
+        f"$name='{process_name}'; $items=Get-Process -Name $name -ErrorAction SilentlyContinue; "
+        "if (-not $items) { exit 0 }; "
+        "foreach ($item in $items) { if ($item.MainWindowHandle -ne 0) { [void]$item.CloseMainWindow() } }; "
+        "$until=(Get-Date).AddSeconds(8); "
+        "do { Start-Sleep -Milliseconds 250; $items=Get-Process -Name $name -ErrorAction SilentlyContinue } "
+        "while ($items -and (Get-Date) -lt $until); "
+        "if ($items) { exit 2 }; exit 0"
+    )
+    verify_script = (
+        f"$items=Get-Process -Name '{process_name}' -ErrorAction SilentlyContinue; "
+        "if ($items) { exit 2 }; exit 0"
+    )
+    encoded_probe = base64.b64encode(probe_script.encode("utf-16le")).decode("ascii")
+    encoded_verify = base64.b64encode(verify_script.encode("utf-16le")).decode("ascii")
+
+    def powershell(encoded: str) -> str:
+        return (
+            "nsExec::ExecToStack /TIMEOUT=15000 "
+            f"'\"$SYSDIR\\WindowsPowerShell\\v1.0\\powershell.exe\" "
+            f"-NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}'"
+        )
+
+    image_name = Path(executable).name.replace('"', '')
+    return [
+        powershell(encoded_probe),
+        "Pop $R0",
+        "Pop $R1",
+        'StrCmp $R0 "0" mv_uninstall_app_closed',
+        'MessageBox MB_ICONEXCLAMATION|MB_YESNO "The application is still open. Close it now to finish uninstalling? Save your work before continuing." IDYES mv_uninstall_force_close IDNO mv_uninstall_cancel',
+        "mv_uninstall_force_close:",
+        "nsExec::ExecToStack /TIMEOUT=15000 "
+        f"'\"$SYSDIR\\taskkill.exe\" /IM \"{image_name}\" /T /F'",
+        "Pop $R0",
+        "Pop $R1",
+        "Sleep 500",
+        powershell(encoded_verify),
+        "Pop $R0",
+        "Pop $R1",
+        'StrCmp $R0 "0" mv_uninstall_app_closed',
+        'MessageBox MB_ICONSTOP "Windows could not close the application. Close it manually, then run Uninstall again."',
+        "Abort",
+        "mv_uninstall_cancel:",
+        "Abort",
+        "mv_uninstall_app_closed:",
+    ]
 
 
 class WindowsPackaging:
@@ -100,7 +154,7 @@ class WindowsPackaging:
                     'mv_supported_arm64:',
                 ]
             install_commands.append(f'CreateShortCut "{shortcut}" "$INSTDIR\\{install_relative}{executable}"')
-        uninstall_commands = [f'Delete "{shortcut}"']
+        uninstall_commands = uninstall_process_commands(executable) + [f'Delete "{shortcut}"']
         values = {'CPACK_GENERATOR': 'NSIS', 'CPACK_PACKAGE_NAME': self.project.get('Display name', self.profile),
             'CPACK_PACKAGE_DESCRIPTION': package_description,
             'CPACK_PACKAGE_VERSION': self.project['App version'], 'CPACK_PACKAGE_FILE_NAME': name,

@@ -117,6 +117,10 @@ Excel is not used. Shared JSON files under `installer_database/` store projects,
 
 Machine settings, history, and full output live in ignored `installer_database/local/`. Server state and temporary run data live in ignored `.installer_runtime/`. Configuration writes use locking, crash recovery, and stale-write detection on all three platforms.
 
+## Removing an installed application
+
+Application packages use each platform's standard removal flow and remove application files while preserving user settings and data. On Windows, run **Uninstall** from the Start menu or Installed apps; if the application is open, the uninstaller asks to close it before deleting locked files. On macOS, quit the application, move its `.app` bundle from Applications to Trash, then eject the disk image. On Linux, quit the application and delete its single `.AppImage` file. These macOS and Linux formats do not install a separate uninstall program or scatter application files across the system.
+
 Do not copy `.venv` or build directories to another computer. The launcher replaces incompatible copied environments. Use a shared vcpkg binary cache through `VCPKG_BINARY_SOURCES` when appropriate.
 
 ## Share, fork, or move this repository

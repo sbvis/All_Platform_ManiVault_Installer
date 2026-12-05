@@ -665,7 +665,12 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
         runtime = self.install / self.configuration
         name = self.project.get('App bundle', 'ManiVault Studio.app').removesuffix('.app')
         executable = runtime / (name + ('.exe' if self.system == 'windows' else ''))
-        if not executable.is_file(): raise RuntimeError(f'Build the application before packaging: {executable.name} is missing.')
+        if not executable.is_file():
+            architecture_label = f' for {self.arch}' if self.system == 'windows' else ''
+            raise RuntimeError(
+                f'Build the application{architecture_label} before packaging: '
+                f'{executable} is missing.'
+            )
         return runtime, executable
 
     def package(self):
@@ -681,9 +686,15 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             targets = [value.strip() for value in (self.project.get('Windows architectures') or 'x64;arm64').split(';') if value.strip()]
             payloads = {}
             executable_name = str(self.project.get('Executable name') or self.project.get('Display name') or self.profile).strip()
+            # Validate every requested architecture before deploying any of
+            # them. A missing ARM64 build must not leave a partially refreshed
+            # x64 package stage behind.
+            ready = {}
             for arch in targets:
                 backend = Backend(self.context, system='windows', architecture_name=arch)
                 runtime, executable = backend.runtime()
+                ready[arch] = (backend, runtime, executable)
+            for arch, (backend, runtime, executable) in ready.items():
                 stage = backend.build / 'installer-stage'
                 if stage.exists(): remove_tree(stage)
                 shutil.copytree(runtime, stage, ignore=shutil.ignore_patterns('include', '*.a', '*.lib', '*.pdb'))
