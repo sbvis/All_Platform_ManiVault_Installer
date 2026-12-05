@@ -1,5 +1,6 @@
-"""Short, same-drive vcpkg build paths for Chromium/Qt WebEngine on Windows."""
+"""Short, same-drive vcpkg build paths for large Windows builds."""
 from contextlib import contextmanager
+import hashlib
 from pathlib import Path
 
 
@@ -8,12 +9,52 @@ def short_build_paths(state: Path):
     root = next((parent for parent in (state, *state.parents) if (parent / '.manivault-root').is_file()), None)
     if root is None:
         raise RuntimeError('Could not locate the ManiVault checkout for short Windows build paths.')
-    # Keep the actual build tree short and on the checkout volume. A subst drive
-    # breaks Meson relpath calls, while a junction is rejected by Qt's CMake.
-    # Keep this at the checkout root: Qt's generated MSVC object paths can
-    # exceed MAX_PATH when one more directory component is included.
-    work = root / ('.vcpkg-work-short-' + state.name)
+    # Keep vcpkg on the checkout's real drive. A subst drive breaks Meson
+    # relpath calls, while a junction is rejected by Qt's CMake. Qt WebEngine
+    # requires its per-port buildtree path to be <=22 characters, so use a
+    # short, uniquely claimed directory at the shortest writable ancestor.
+    # A two-digit base36 suffix gives 1,296 workspaces per ancestor.
+    manifest = state / 'vcpkg.json'
+    manifest_hash = hashlib.sha256(manifest.read_bytes()).hexdigest()[:16] if manifest.is_file() else 'unconfigured'
+    # vcpkg buildtrees are not namespaced by port version. Key this short
+    # workspace by the full manifest so changing versions can never make Ninja
+    # treat objects from the previous dependency set as current.
+    workspace_id = str(root.resolve()).casefold() + '|vcpkg:' + manifest_hash
+    digest = hashlib.sha256(workspace_id.encode('utf-8')).hexdigest()
+    alphabet = '0123456789abcdefghijklmnopqrstuvwxyz'
+    first = int(digest[:8], 16) % (len(alphabet) ** 2)
+    ancestors = list(reversed(root.parents)) + [root]
+    work = None
+    for parent in ancestors:
+        for offset in range(len(alphabet) ** 2):
+            suffix = (first + offset) % (len(alphabet) ** 2)
+            name = 'b' + alphabet[suffix // len(alphabet)] + alphabet[suffix % len(alphabet)]
+            candidate = parent / name
+            marker = candidate / '.manivault-workspace'
+            # qtwebengine's own portfile rejects buildtree roots whose port
+            # subdirectory would exceed 22 characters. Ancestors are visited
+            # shortest first, so later ones can only make this worse.
+            if len(str(candidate / 'qtwebengine')) > 22:
+                break
+            if candidate.exists():
+                try:
+                    if marker.is_file() and marker.read_text(encoding='utf-8') == workspace_id:
+                        work = candidate
+                        break
+                except OSError:
+                    pass
+                continue
+            try:
+                candidate.mkdir()
+                marker.write_text(workspace_id, encoding='utf-8')
+                work = candidate
+                break
+            except (PermissionError, FileExistsError, NotADirectoryError, OSError):
+                continue
+        if work is not None:
+            break
+    if work is None:
+        raise RuntimeError('Qt WebEngine needs a same-drive writable vcpkg buildtree path no longer than 22 characters, but none is available.')
     if work.drive.casefold() != state.drive.casefold():
         raise RuntimeError('The short Windows vcpkg work path must remain on the checkout drive.')
-    work.mkdir(parents=True, exist_ok=True)
-    yield ['--x-buildtrees-root=' + str(work / 'b'), '--x-packages-root=' + str(work / 'p')]
+    yield ['--x-buildtrees-root=' + str(work), '--x-packages-root=' + str(work / 'p')]

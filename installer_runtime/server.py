@@ -315,9 +315,29 @@ def read_rows(sheet_name: str) -> list[dict[str, Any]]:
 LOG_VIEW_CACHE: dict[str, tuple[int, list[dict[str, Any]]]] = {}
 
 
+def live_run_output_path(run_id: str) -> Path | None:
+    """Return the freshest readable live log path for this run."""
+    candidates = [
+        ROOT / ".installer_runtime" / run_id / "live.log",
+        DB.parent / "local" / "run_output" / f"{run_id}.log",
+    ]
+    readable = []
+    for path in candidates:
+        try:
+            if path.is_file() and path.stat().st_size:
+                resolved = path.resolve()
+                if all(existing[1] != resolved for existing in readable):
+                    readable.append((path.stat().st_mtime_ns, resolved, path))
+        except OSError:
+            continue
+    return max(readable, default=(0, None, None), key=lambda row: row[0])[2]
+
+
 def log_revision(run_id: str) -> str:
     parts = [run_id]
-    for path in [DB.parent / "local/logs.json", ROOT / ".installer_runtime" / run_id / "live.log"]:
+    for path in [DB.parent / "local/logs.json",
+                 ROOT / ".installer_runtime" / run_id / "live.log",
+                 DB.parent / "local" / "run_output" / f"{run_id}.log"]:
         try:
             stat = path.stat()
             parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
@@ -1041,8 +1061,8 @@ def logs_with_live_fallback(runs: list[dict[str, Any]], logs: list[dict[str, Any
         run_id = str(run.get("Run ID", "")).strip()
         if not run_id or run_id in logged_ids:
             continue
-        live_log = ROOT / ".installer_runtime" / run_id / "live.log"
-        if not live_log.is_file():
+        live_log = live_run_output_path(run_id)
+        if live_log is None:
             continue
         try:
             with live_log.open(encoding="utf-8", errors="replace") as stream:
@@ -1053,6 +1073,17 @@ def logs_with_live_fallback(runs: list[dict[str, Any]], logs: list[dict[str, Any
             message_text = line.strip()
             if not message_text:
                 continue
+            timing = re.fullmatch(r"\[studio-stage-time:(\d+):(\d+)\]", message_text)
+            if timing:
+                stage_number, elapsed_text = timing.groups()
+                if any(re.search(rf"\bStage {stage_number} · .* duration:", item, re.IGNORECASE)
+                       for item in lines):
+                    continue
+                seconds = int(elapsed_text)
+                duration = (f"{seconds // 3600}h {(seconds % 3600) // 60:02}m {seconds % 60:02}s"
+                            if seconds >= 3600 else
+                            f"{seconds // 60}m {seconds % 60:02}s" if seconds >= 60 else f"{seconds}s")
+                message_text = f"Stage {stage_number} duration: {duration}."
             match = severity.search(message_text)
             level = "ERROR" if match and match.group(1).lower() in {"error", "failed", "failure", "fatal"} else "WARNING" if match else "INFO"
             result.append({"Run ID": run_id, "Profile ID": run.get("Profile ID", ""),
@@ -1158,19 +1189,26 @@ def pause_or_resume(paused: bool) -> None:
         APP_STATE["status"] = "paused" if paused else "running"
 
 
-def validate_build_settings(payload: dict[str, Any]) -> tuple[int, str]:
+def validate_build_settings(payload: dict[str, Any]) -> tuple[int, str, int, bool]:
     """Use the same limits for direct builds and installer creation."""
     raw = payload.get("jobs", 0)
     try:
         jobs = int(raw)
     except (TypeError, ValueError):
         raise ValueError("Choose Auto or a whole number from 1 to 32 build jobs.") from None
-    if isinstance(raw, bool) or str(raw) != str(jobs) or jobs not in range(0, 33):
-        raise ValueError("Choose Auto or a whole number from 1 to 32 build jobs.")
+    if isinstance(raw, bool) or str(raw) != str(jobs) or jobs not in range(0, 129):
+        raise ValueError("Choose Auto or a whole number from 1 to 128 build jobs.")
+    raw_ports = payload.get("portJobs", 0)
+    try:
+        port_jobs = int(raw_ports)
+    except (TypeError, ValueError):
+        raise ValueError("Choose Auto or a whole number from 1 to 128 dependency package workers.") from None
+    if isinstance(raw_ports, bool) or str(raw_ports) != str(port_jobs) or port_jobs not in range(0, 129):
+        raise ValueError("Choose Auto or a whole number from 1 to 128 dependency package workers.")
     mode = str(payload.get("mode", "if-missing"))
     if mode not in {"skip", "always", "if-missing"}:
         raise ValueError("Choose Build missing, Rebuild dependencies, or Use installed dependencies.")
-    return jobs, mode
+    return jobs, mode, port_jobs, payload.get("verboseBuild") is True
 
 
 def dependency_operation_plan(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1205,7 +1243,7 @@ def start_run(payload: dict[str, Any]) -> None:
         profile = "workspace"
     elif profile not in {str(row.get("Profile ID")) for row in read_rows("Projects")}:
         raise ValueError("Choose a project first.")
-    jobs, mode = validate_build_settings(payload)
+    jobs, mode, port_jobs, verbose_build = validate_build_settings(payload)
     run_id = str(uuid.uuid4())
     command = [sys.executable, str(ENGINE), action, profile, "--dependency-mode", mode, "--run-id", run_id]
     if action in {"install-dependency", "uninstall-dependency"}:
@@ -1220,7 +1258,9 @@ def start_run(payload: dict[str, Any]) -> None:
             raise ValueError(f"Review the updated dependency {noun} plan before continuing.")
         if operation == "uninstall":
             command.extend(["--dependency-plan", json.dumps(plan["order"])])
-    command.extend(["--jobs", str(jobs)])
+    command.extend(["--jobs", str(jobs), "--port-jobs", str(port_jobs)])
+    if verbose_build:
+        command.append("--verbose-build")
     if payload.get("dry"):
         command.append("--dry-run")
     if action in {"build", "full", "all"}:

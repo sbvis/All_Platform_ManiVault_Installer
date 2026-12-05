@@ -81,6 +81,40 @@ function workflowStepStates(run, messages = [], includeSigning = false) {
   return result;
 }
 
+const workflowTimingCache = new Map();
+const workflowTimingRequests = new Map();
+function parseWorkflowTimings(messages = []) {
+  const result = new Map();
+  for (const row of messages) {
+    const text = typeof row === "string" ? row : String(row.Message || "");
+    const marker = text.match(/\[studio-stage-time:(\d+):(\d+)\]/);
+    const readable = text.match(/Stage (\d+) · .*? duration: ((?:\d+h )?(?:\d+m )?\d+s);/);
+    if (marker) result.set(Number(marker[1]), Number(marker[2]));
+    else if (readable) {
+      const duration = readable[2].match(/(?:(\d+)h )?(?:(\d+)m )?(\d+)s/);
+      if (duration)
+        result.set(Number(readable[1]), Number(duration[1] || 0) * 3600 + Number(duration[2] || 0) * 60 + Number(duration[3] || 0));
+    }
+  }
+  return result;
+}
+function workflowTimingsForRun(run) {
+  const runId = String(run?.run_id || run?.["Run ID"] || "");
+  if (!runId) return Promise.resolve(new Map());
+  if (workflowTimingCache.has(runId)) return Promise.resolve(workflowTimingCache.get(runId));
+  if (workflowTimingRequests.has(runId)) return workflowTimingRequests.get(runId);
+  const request = api(`/api/run-logs?id=${encodeURIComponent(runId)}`)
+    .then((data) => {
+      const durations = parseWorkflowTimings(data.logs || []);
+      workflowTimingCache.set(runId, durations);
+      return durations;
+    })
+    .catch(() => new Map())
+    .finally(() => workflowTimingRequests.delete(runId));
+  workflowTimingRequests.set(runId, request);
+  return request;
+}
+
 const actionData = [
   ["Clone", "clone", "Clone this project’s pinned repositories.", "Prepare"],
   [
@@ -366,6 +400,8 @@ async function runAction(action) {
         dry: $("#dry").checked,
         reuse: $("#reuse").checked,
         jobs: buildJobs(),
+        portJobs: dependencyPackageJobs(),
+        verboseBuild: $("#verboseBuild").checked,
       }),
     });
     message(
@@ -832,7 +868,7 @@ async function copySelectedLogs() {
     .filter((row, index) => selected.has(index))
     .map(
       (row) =>
-        `[${row.Level || "INFO"}] ${row.Stage || ""}: ${row.Message || ""}`,
+        `[${row.Level || "INFO"}] ${row.Stage || ""}: ${displayLogMessage(row.Message)}`,
     )
     .join("\n");
   if (!text) return message("Select log lines first.", "warning");
@@ -852,6 +888,13 @@ async function copyLogTextSelection() {
   } catch (error) {
     message(error.message, "error");
   }
+}
+function displayLogMessage(value) {
+  const text = String(value || "");
+  const timing = text.match(/^\[studio-stage-time:(\d+):(\d+)\]$/);
+  return timing
+    ? `Stage ${timing[1]} completed in ${formatElapsed(Number(timing[2]))}`
+    : text;
 }
 function drawDetail() {
   if (!selectedRecord) {
@@ -891,7 +934,7 @@ function drawDetail() {
   shownLogIndexes = logs.map((row) => logIndexes.get(row));
   const selected = selectedLogLines();
   $("#detail").innerHTML =
-    `<div class="detail-title">${esc(r["Profile ID"])} · ${esc(r.Action)}</div><div class="detail-meta">${esc(String(r.Status || "").replaceAll("-", " "))}　·　Started ${esc(dateLabel(r["Started UTC"]))}<br>Run ID ${esc(r["Run ID"])}</div><div class="summary">${esc(r.Summary || "No summary recorded.")}</div><div class="log-tools"><label class="small" for="logLevel">Show</label><select id="logLevel" aria-label="Filter log severity" onchange="drawDetail()"><option value="ALL" ${level === "ALL" ? "selected" : ""}>All messages (${all.length})</option><option value="ERROR" ${level === "ERROR" ? "selected" : ""}>Errors</option><option value="WARNING" ${level === "WARNING" ? "selected" : ""}>Warnings</option><option value="INFO" ${level === "INFO" ? "selected" : ""}>Info</option></select><button class="btn" onclick="selectShownLogs()">Select shown</button><button class="btn" onclick="clearLogSelection()">Deselect</button><button id="copySelectedLogs" class="btn" onclick="copySelectedLogs()" ${selected.size ? "" : "disabled"}>Copy selected (${selected.size})</button><details class="log-more"><summary class="btn" title="Copy highlighted text, download the complete log, or delete history">More</summary><div class="log-more-actions"><button class="btn" onclick="copyLogTextSelection()">Copy highlight</button><button class="btn" onclick="copyVisibleLogs()">Copy shown</button><a class="btn" href="/run-output?id=${encodeURIComponent(r["Run ID"])}" download title="Download the complete output, including lines outside the compact view">Full log</a><button class="btn danger" onclick="deleteSelected('logs')">Delete all logs</button><button class="btn danger" onclick="deleteSelected('run')">Delete run</button></div></details></div><div class="log-viewport" role="listbox" aria-label="Log messages — click a row or Shift-click a range" aria-multiselectable="true">${logs.length ? logs.map((x) => `<div class="log ${esc(String(x.Level || "INFO").toUpperCase())} ${selected.has(logIndexes.get(x)) ? "selected" : ""}" data-log-index="${logIndexes.get(x)}" role="option" tabindex="0" aria-selected="${selected.has(logIndexes.get(x))}" onmousedown="if(event.shiftKey) event.preventDefault()" onclick="selectLogRow(event,${logIndexes.get(x)})" onkeydown="selectLogRow(event,${logIndexes.get(x)})" title="Click to select; Shift-click to select a range. Drag text to highlight a message."><input type="checkbox" aria-label="Select log line ${logIndexes.get(x) + 1}" ${selected.has(logIndexes.get(x)) ? "checked" : ""} tabindex="-1"><span class="log-level">${esc(String(x.Level || "INFO").toUpperCase())}</span><span class="log-stage">${esc(x.Stage || "run")}</span><span class="log-message">${esc(x.Message)}</span></div>`).join("") : `<div class="empty">${emptyMessage}</div>`}</div>`;
+    `<div class="detail-title">${esc(r["Profile ID"])} · ${esc(r.Action)}</div><div class="detail-meta">${esc(String(r.Status || "").replaceAll("-", " "))}　·　Started ${esc(dateLabel(r["Started UTC"]))}<br>Run ID ${esc(r["Run ID"])}</div><div class="summary">${esc(r.Summary || "No summary recorded.")}</div><div class="log-tools"><label class="small" for="logLevel">Show</label><select id="logLevel" aria-label="Filter log severity" onchange="drawDetail()"><option value="ALL" ${level === "ALL" ? "selected" : ""}>All messages (${all.length})</option><option value="ERROR" ${level === "ERROR" ? "selected" : ""}>Errors</option><option value="WARNING" ${level === "WARNING" ? "selected" : ""}>Warnings</option><option value="INFO" ${level === "INFO" ? "selected" : ""}>Info</option></select><button class="btn" onclick="selectShownLogs()">Select shown</button><button class="btn" onclick="clearLogSelection()">Deselect</button><button id="copySelectedLogs" class="btn" onclick="copySelectedLogs()" ${selected.size ? "" : "disabled"}>Copy selected (${selected.size})</button><details class="log-more"><summary class="btn" title="Copy highlighted text, download the complete log, or delete history">More</summary><div class="log-more-actions"><button class="btn" onclick="copyLogTextSelection()">Copy highlight</button><button class="btn" onclick="copyVisibleLogs()">Copy shown</button><a class="btn" href="/run-output?id=${encodeURIComponent(r["Run ID"])}" download title="Download the complete output, including lines outside the compact view">Full log</a><button class="btn danger" onclick="deleteSelected('logs')">Delete all logs</button><button class="btn danger" onclick="deleteSelected('run')">Delete run</button></div></details></div><div class="log-viewport" role="listbox" aria-label="Log messages — click a row or Shift-click a range" aria-multiselectable="true">${logs.length ? logs.map((x) => `<div class="log ${esc(String(x.Level || "INFO").toUpperCase())} ${String(x.Stage || "").toLowerCase().includes("timing") ? "timing" : ""} ${selected.has(logIndexes.get(x)) ? "selected" : ""}" data-log-index="${logIndexes.get(x)}" role="option" tabindex="0" aria-selected="${selected.has(logIndexes.get(x))}" onmousedown="if(event.shiftKey) event.preventDefault()" onclick="selectLogRow(event,${logIndexes.get(x)})" onkeydown="selectLogRow(event,${logIndexes.get(x)})" title="Click to select; Shift-click to select a range. Drag text to highlight a message."><input type="checkbox" aria-label="Select log line ${logIndexes.get(x) + 1}" ${selected.has(logIndexes.get(x)) ? "checked" : ""} tabindex="-1"><span class="log-level">${esc(String(x.Level || "INFO").toUpperCase())}</span><span class="log-stage">${esc(x.Stage || "run")}</span><span class="log-message">${esc(displayLogMessage(x.Message))}</span></div>`).join("") : `<div class="empty">${emptyMessage}</div>`}</div>`;
   if (restoreScroll)
     detail.querySelector(".log-viewport").scrollTop = previousScroll;
 }
@@ -1075,6 +1118,20 @@ function drawWorkflowSteps(profile) {
   const includeSigning = Boolean(state.signing?.configured);
   const statuses = workflowStepStates(run, logs, includeSigning);
   const labels = ["Repositories", "Dependencies", "Check", "Build", "Package", "Verify installer", "Sign installer"];
+  const liveDurations = parseWorkflowTimings(logs);
+  const estimatesEnabled = localStorage.getItem("estimateStepTimes") !== "false";
+  const previousRuns = estimatesEnabled
+    ? [...(state.runs || [])].filter((item) =>
+        item["Profile ID"] === profile && item.Action === run?.Action &&
+        ["succeeded", "success", "completed"].includes(String(item.Status || "").toLowerCase()) &&
+        String(item["Run ID"]) !== String(runId),
+      ).slice(-3)
+    : [];
+  const cachedHistory = previousRuns.map((item) => workflowTimingCache.get(String(item["Run ID"])));
+  const averageFor = (stage) => {
+    const values = cachedHistory.map((timings) => timings?.get(stage)).filter(Number.isFinite);
+    return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : 0;
+  };
   const words = {
     pending: "Pending",
     skipped: "Not part of this run",
@@ -1087,14 +1144,33 @@ function drawWorkflowSteps(profile) {
   };
   const markup = statuses
     .map(
-      (status, index) =>
-        `<div class="workflow-step ${status}" ${status === "running" ? 'aria-current="step"' : ""} title="${labels[index]}: ${words[status]}"><b class="step-number">${status === "completed" ? "✓" : status === "failed" ? "!" : index + 1}</b><span>${labels[index]}<small>${words[status]}</small></span></div>`,
+      (status, index) => {
+        const stage = index + 1;
+        const duration = liveDurations.get(stage) || averageFor(stage);
+        const activeElapsed = stage === Number(run?.workflowStage)
+          ? Number(run.workflowStageElapsedSeconds) || 0
+          : 0;
+        let detail = words[status];
+        if (status === "completed" && duration) detail = `Completed · ${formatElapsed(duration)}`;
+        else if (["running", "paused"].includes(status) && activeElapsed)
+          detail = `${status === "paused" ? "Paused" : "Running"} · ${formatElapsed(activeElapsed)}`;
+        else if (status === "failed" && duration) detail = `Failed · ${formatElapsed(duration)}`;
+        else if (status === "pending" && estimatesEnabled)
+          detail = duration ? `Estimated · ${formatElapsed(duration)}` : "Estimate after first run";
+        const title = `${labels[index]}: ${detail}${duration && status !== "completed" ? ` · Based on recent successful runs` : ""}`;
+        return `<div class="workflow-step ${status}" ${status === "running" ? 'aria-current="step"' : ""} title="${esc(title)}"><b class="step-number">${status === "completed" ? "✓" : status === "failed" ? "!" : index + 1}</b><span>${labels[index]}<small>${esc(detail)}</small></span></div>`;
+      },
     )
     .join("");
   const container = $("#workflowSteps");
   if (container.dataset.signature !== markup) {
     container.innerHTML = markup;
     container.dataset.signature = markup;
+  }
+  if (previousRuns.some((item) => !workflowTimingCache.has(String(item["Run ID"])))) {
+    Promise.all(previousRuns.map(workflowTimingsForRun)).then(() => {
+      if (managedProfile === profile) drawWorkflowSteps(profile);
+    });
   }
 }
 
@@ -1555,7 +1631,7 @@ async function dependencyAction(index, operation) {
     const impact = operation === "uninstall" && plan.projects.length ? `\n\nProjects needing dependency preparation afterwards: ${plan.projects.join(", ")}.` : "";
     if (operation === "uninstall") plan.notes = [...(plan.notes || []), "Installed files will be deleted. Download and build caches are kept for reinstalling."];
     if (!confirm(prompt + "\n\nOrder: " + plan.order.join(" → ") + impact + (plan.notes?.length ? "\n\n" + plan.notes.join("\n") : ""))) return;
-    await api("/api/run", {method: "POST", body: JSON.stringify({action: `${operation}-dependency`, profile: "workspace", name: item.name, kind: item.kind, jobs: buildJobs(), plan: plan.order})});
+    await api("/api/run", {method: "POST", body: JSON.stringify({action: `${operation}-dependency`, profile: "workspace", name: item.name, kind: item.kind, jobs: buildJobs(), portJobs: dependencyPackageJobs(), verboseBuild: $("#verboseBuild").checked, plan: plan.order})});
     message(`${operation === "install" ? "Installing" : "Uninstalling"} ${item.name}`, "running");
     showView("activity");
     dependencyLoaded = false;
@@ -1872,14 +1948,18 @@ async function refresh() {
       refreshDependencies();
     if (typeof drawFolderSettings === "function") drawFolderSettings();
     if (currentView === "activity") drawRuns();
-    if (
-      currentView === "activity" &&
-      old &&
-      (state.runs || []).some((r) => r["Run ID"] === old)
-    )
-      selectRun(old);
-    else if (currentView === "activity" && state.runs?.length)
-      selectRun(state.runs[state.runs.length - 1]["Run ID"]);
+    if (currentView === "activity") {
+      const activeRunId = state.live?.active ? state.live.run_id : "";
+      const selectedStillExists = (state.runs || []).some(
+        (run) => run["Run ID"] === old,
+      );
+      const nextRunId =
+        activeRunId ||
+        (selectedStillExists
+          ? old
+          : state.runs?.at(-1)?.["Run ID"] || "");
+      if (nextRunId) selectRun(nextRunId);
+    }
     lastRefreshError = "";
     workspaceReady = true;
     document.body.classList.remove("page-loading", "load-failed");
@@ -2949,6 +3029,8 @@ async function saveEntry(event) {
           reuse: $("#reuse").checked,
           dry: $("#dry").checked,
           jobs: buildJobs(),
+          portJobs: dependencyPackageJobs(),
+          verboseBuild: $("#verboseBuild").checked,
         }),
       });
       pendingProfile = values["Profile ID"];
@@ -3055,7 +3137,7 @@ async function saveEntry(event) {
     if (["project", "repository"].includes(dialogKind)) {
       await api("/api/run", {
         method: "POST",
-        body: JSON.stringify({ action: "clone", profile: values["Profile ID"], jobs: buildJobs() }),
+        body: JSON.stringify({ action: "clone", profile: values["Profile ID"], jobs: buildJobs(), portJobs: dependencyPackageJobs(), verboseBuild: $("#verboseBuild").checked }),
       });
       showView("build");
       await refresh();
@@ -3100,10 +3182,30 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 function buildJobs() {
-  const saved = Number(localStorage.getItem("buildJobs") || 0);
-  return [0, 1, 2, 4, 8, 12, 16, 24, 32].includes(saved) ? saved : 0;
+  const saved = Number(localStorage.getItem("buildJobs") ?? $("#buildJobs").value ?? 0);
+  return Number.isInteger(saved) && saved >= 0 && saved <= 128 ? saved : 0;
+}
+function dependencyPackageJobs() {
+  const saved = Number(localStorage.getItem("portJobs") ?? $("#portJobs").value ?? 0);
+  return Number.isInteger(saved) && saved >= 0 && saved <= 128 ? saved : 0;
+}
+function saveNumericBuildOption(element, key, max) {
+  const value = Number(element.value);
+  if (!Number.isInteger(value) || value < 0 || value > max) {
+    element.setCustomValidity(`Enter a whole number from 0 to ${max}.`);
+    element.reportValidity();
+    element.value = String(Number(localStorage.getItem(key)) || 0);
+    return;
+  }
+  element.setCustomValidity("");
+  localStorage.setItem(key, String(value));
 }
 $("#buildJobs").value = String(buildJobs());
+$("#portJobs").value = String(dependencyPackageJobs());
+$("#verboseBuild").checked = localStorage.getItem("verboseBuild") === "true";
+$("#buildJobs").addEventListener("change", (event) => saveNumericBuildOption(event.target, "buildJobs", 128));
+$("#portJobs").addEventListener("change", (event) => saveNumericBuildOption(event.target, "portJobs", 128));
+$("#verboseBuild").addEventListener("change", () => localStorage.setItem("verboseBuild", String($("#verboseBuild").checked)));
 const savedMode = localStorage.getItem("dependencyMode");
 $("#mode").value = ["if-missing", "always", "skip"].includes(savedMode)
   ? savedMode

@@ -71,7 +71,9 @@ def main() -> int:
             if not patch_file.is_file():
                 raise ValueError(f"Local {name} compatibility patch is missing: {patch_file}")
 
-            patch_text = patch_file.read_text(encoding="utf-8")
+            # Keep Git patch input byte-stable on Windows: text-mode pipes
+            # rewrite LF to CRLF, which prevents patches applying to LF source.
+            patch_text = patch_file.read_bytes().replace(b"\r\n", b"\n")
 
             # Test whether the patch can be applied from the dependency directory.
             check = subprocess.run(
@@ -79,7 +81,6 @@ def main() -> int:
                 cwd=source,
                 input=patch_text,
                 capture_output=True,
-                text=True,
             )
 
             if check.returncode == 0:
@@ -88,12 +89,12 @@ def main() -> int:
                     cwd=source,
                     input=patch_text,
                     capture_output=True,
-                    text=True,
                 )
                 if result.returncode != 0:
+                    detail = (result.stderr or result.stdout).decode("utf-8", errors="replace")
                     raise ValueError(
                         f"Failed to apply the {name} compatibility patch: "
-                        f"{result.stderr or result.stdout}"
+                        f"{detail}"
                     )
                 print(
                     f"Applied compatibility patch to local {name} source.",
@@ -106,13 +107,12 @@ def main() -> int:
                     cwd=source,
                     input=patch_text,
                     capture_output=True,
-                    text=True,
                 )
                 if reverse.returncode != 0:
                     detail = (
                         check.stderr or check.stdout
                         or reverse.stderr or reverse.stdout
-                    ).strip()
+                    ).decode("utf-8", errors="replace").strip()
                     raise ValueError(
                         f"Could not apply or verify the {name} compatibility patch: "
                         f"{detail}"

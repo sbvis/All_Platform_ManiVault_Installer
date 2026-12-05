@@ -1,0 +1,173 @@
+"""Install the pinned Qt kit from Qt's prebuilt archives with aqtinstall."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+
+DEFAULT_MODULES = (
+    'qt5compat', 'qtmultimedia', 'qtpositioning', 'qtserialport', 'qtsvg',
+    'qttools', 'qtwebchannel', 'qtwebengine',
+)
+# These modules are shipped in Qt's base desktop archives for supported kits,
+# rather than as separately listed aqt add-on archives on every platform.
+BASE_ARCHIVE_MODULES = frozenset({'qtsvg', 'qttools'})
+MODULE_CONFIGS = {
+    'qt5compat': 'Qt6Core5Compat',
+    'qtmultimedia': 'Qt6Multimedia',
+    'qtpositioning': 'Qt6Positioning',
+    'qtserialport': 'Qt6SerialPort',
+    'qtsvg': 'Qt6Svg',
+    'qtwebchannel': 'Qt6WebChannel',
+    'qtwebengine': 'Qt6WebEngineCore',
+}
+
+
+def qt_architecture(system: str, architecture: str) -> str:
+    if system == 'windows' and architecture == 'x64':
+        return 'win64_msvc2022_64'
+    if system == 'windows' and architecture == 'arm64':
+        return 'win64_msvc2022_arm64_cross_compiled'
+    if system == 'linux' and architecture == 'x64':
+        return 'linux_gcc_64'
+    if system == 'linux' and architecture == 'arm64':
+        return 'linux_gcc_arm64'
+    raise ValueError(f'No prebuilt Qt kit is configured for {system}/{architecture}.')
+
+
+def qt_install_folder(system: str, architecture: str) -> str:
+    """Return aqt's Qt installation folder (distinct from its archive token)."""
+    folders = {
+        ('windows', 'x64'): 'msvc2022_64',
+        ('windows', 'arm64'): 'msvc2022_arm64',
+        ('linux', 'x64'): 'gcc_64',
+        ('linux', 'arm64'): 'gcc_arm64',
+    }
+    try:
+        return folders[(system, architecture)]
+    except KeyError:
+        raise ValueError(f'No prebuilt Qt install folder is configured for {system}/{architecture}.') from None
+
+
+def required_modules(extra_modules: str = '') -> list[str]:
+    modules = list(DEFAULT_MODULES)
+    modules.extend(item for item in re.split(r'[,\s]+', extra_modules.strip()) if item)
+    if any(not re.fullmatch(r'qt[a-zA-Z0-9]+', item) for item in modules):
+        raise ValueError('Additional Qt modules must use Qt module names such as qtcharts or qtgraphs.')
+    return sorted(set(modules))
+
+
+def kit_path(libraries: Path, system: str, architecture: str, version: str) -> Path:
+    return libraries / 'qt' / version / qt_install_folder(system, architecture)
+
+
+def _kit_components_ready(kit: Path, system: str, modules: list[str]) -> bool:
+    required = [kit / 'lib/cmake/Qt6/Qt6Config.cmake',
+                kit / 'lib/cmake/Qt6WebEngineCore/Qt6WebEngineCoreConfig.cmake']
+    required.extend(kit / 'lib/cmake' / MODULE_CONFIGS[module] /
+                    (MODULE_CONFIGS[module] + 'Config.cmake')
+                    for module in modules if module in MODULE_CONFIGS)
+    if not all(path.is_file() for path in required):
+        return False
+    if 'qttools' in modules:
+        suffix = '.exe' if system == 'windows' else ''
+        if not all((kit / 'bin' / (name + suffix)).is_file()
+                   for name in ('assistant', 'designer', 'linguist')):
+            return False
+    return True
+
+
+def kit_is_ready(libraries: Path, system: str, architecture: str, version: str,
+                 extra_modules: str = '') -> bool:
+    kit = kit_path(libraries, system, architecture, version)
+    expected = {'version': version, 'architecture': qt_architecture(system, architecture),
+                'modules': required_modules(extra_modules)}
+    if not _kit_components_ready(kit, system, expected['modules']):
+        return False
+    marker = kit / '.manivault-qt-kit.json'
+    if not marker.exists():
+        # Recover an already complete aqt install if the process exited before
+        # writing its receipt; the requested component set is checked above.
+        return True
+    try:
+        return json.loads(marker.read_text(encoding='utf-8')) == expected
+    except (OSError, ValueError):
+        return False
+
+
+def _python(venv: Path) -> Path:
+    return venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+
+
+def install_qt(libraries: Path, system: str, architecture: str, version: str,
+               extra_modules: str = '', mode: str = 'if-missing') -> Path:
+    """Install only the default project modules and explicitly requested extras."""
+    arch = qt_architecture(system, architecture)
+    modules = required_modules(extra_modules)
+
+    output_root = libraries / 'qt'
+    # aqt's architecture token identifies the archive, while its extracted
+    # directory uses Qt's kit folder name (for example msvc2022_64).
+    # Keep all readiness checks, receipts, and cleanup pointed at the same
+    # directory used by kit_path().
+    kit = kit_path(libraries, system, architecture, version)
+    marker = kit / '.manivault-qt-kit.json'
+    receipt = {'version': version, 'architecture': arch, 'modules': modules}
+    qt_config = kit / 'lib/cmake/Qt6/Qt6Config.cmake'
+    webengine_config = kit / 'lib/cmake/Qt6WebEngineCore/Qt6WebEngineCoreConfig.cmake'
+    if mode != 'always' and kit_is_ready(libraries, system, architecture, version, extra_modules):
+        if not marker.exists():
+            marker.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+        print(f'Qt {version} prebuilt kit is already ready at {kit}', flush=True)
+        return kit
+
+    allowed_root = output_root.resolve()
+    if kit.exists():
+        resolved_kit = kit.resolve()
+        if not resolved_kit.is_relative_to(allowed_root):
+            raise RuntimeError(f'Refusing to replace a Qt kit outside {allowed_root}.')
+        shutil.rmtree(resolved_kit)
+    kit.parent.mkdir(parents=True, exist_ok=True)
+
+    tools = libraries / '.tools'
+    venv = tools / 'aqtinstall'
+    python = _python(venv)
+    if not python.is_file():
+        venv.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, '-m', 'venv', str(venv)], check=True)
+    installed = subprocess.run([str(python), '-c',
+        "from importlib.metadata import version; print(version('aqtinstall'))"],
+        capture_output=True, text=True)
+    if installed.returncode or installed.stdout.strip() != '3.3.0':
+        subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check',
+                        '--retries', '5', '--timeout', '60', 'aqtinstall==3.3.0'], check=True)
+
+    target = 'windows' if system == 'windows' else ('linux_arm64' if architecture == 'arm64' else 'linux')
+    available_text = subprocess.check_output(
+        [str(python), '-m', 'aqt', 'list-qt', target, 'desktop', '--modules', version, arch],
+        text=True)
+    available = {name for name in re.split(r'\s+', available_text) if re.fullmatch(r'qt[a-zA-Z0-9]+', name)}
+    missing = sorted(set(modules) - available - BASE_ARCHIVE_MODULES)
+    if missing:
+        raise RuntimeError(f'Qt {version} {arch} does not provide the requested modules: {", ".join(missing)}.')
+    install_modules = sorted(set(modules) & available)
+
+    archives = libraries / '.downloads/qt' / version / arch
+    archives.mkdir(parents=True, exist_ok=True)
+    command = [str(python), '-m', 'aqt', 'install-qt', target, 'desktop', version, arch,
+               '--outputdir', str(output_root), '--archive-dest', str(archives), '--keep']
+    if install_modules:
+        command.extend(['--modules', *install_modules])
+    subprocess.run(command, check=True)
+    if not qt_config.is_file() or not webengine_config.is_file():
+        raise RuntimeError(f'Qt {version} {arch} installation is missing its Qt6 or QtWebEngine CMake package.')
+    if not _kit_components_ready(kit, system, modules):
+        raise RuntimeError(f'Qt {version} {arch} installation is missing one or more requested module components.')
+    marker.write_text(json.dumps(receipt, sort_keys=True, indent=2) + '\n', encoding='utf-8')
+    print(f'Qt {version} prebuilt kit is ready at {kit}', flush=True)
+    return kit

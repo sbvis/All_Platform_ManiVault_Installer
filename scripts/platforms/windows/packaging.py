@@ -27,6 +27,7 @@ class WindowsPackaging:
             raise RuntimeError('Windows architecture payloads must use the same application executable name.')
         executable = next(iter(executable_names))
         app_label = str(self.project.get('Display name', self.profile)).replace('"', '')
+        package_description = str(self.project.get('Package description') or self.project.get('Description') or f'{app_label} installer')
         shortcut = f'$SMPROGRAMS\\{app_label}.lnk'
         def q(value): return '[==[' + str(value).replace('\\', '/') + ']==]'
         install_commands = [
@@ -63,12 +64,21 @@ class WindowsPackaging:
             install_commands.append(f'CreateShortCut "{shortcut}" "$INSTDIR\\{arch}\\{executable}"')
         uninstall_commands = [f'Delete "{shortcut}"']
         values = {'CPACK_GENERATOR': 'NSIS', 'CPACK_PACKAGE_NAME': self.project.get('Display name', self.profile),
+            'CPACK_PACKAGE_DESCRIPTION': package_description,
             'CPACK_PACKAGE_VERSION': self.project['App version'], 'CPACK_PACKAGE_FILE_NAME': name,
             'CPACK_PACKAGE_DIRECTORY': package_output, 'CPACK_PACKAGE_INSTALL_DIRECTORY': self.project.get('Display name', self.profile),
             'CPACK_NSIS_DISPLAY_NAME': self.project.get('Display name', self.profile), 'CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL': 'ON',
             'CPACK_NSIS_EXTRA_PREINSTALL_COMMANDS': '\n'.join(preinstall_commands),
             'CPACK_NSIS_EXTRA_INSTALL_COMMANDS': '\n'.join(install_commands),
             'CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS': '\n'.join(uninstall_commands)}
+        # CPack's NSIS template always emits MUI_PAGE_LICENSE. Give it a real
+        # document when the project bundles one, otherwise disable that page.
+        license_dir = universal_stage / next(iter(payloads)) / 'license'
+        license_file = next((candidate for candidate in (license_dir / 'license.txt', license_dir / 'LICENSE', license_dir / 'License.txt') if candidate.is_file()), None)
+        if license_file:
+            values['CPACK_RESOURCE_FILE_LICENSE'] = license_file
+        else:
+            values['CPACK_NSIS_IGNORE_LICENSE_PAGE'] = 'ON'
         icon = self.context.get('assets', {}).get('Windows icon')
         if icon:
             icon_path = self.resolve(icon, self.root)

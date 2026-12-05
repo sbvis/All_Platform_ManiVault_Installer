@@ -45,8 +45,15 @@ def initialize_ninja_msvc(environment, architecture='x64'):
         raise RuntimeError(f'Visual Studio C++ environment script was not found: {vcvars}')
     target_argument = target_arch if host_arch == target_arch else f'{host_arch}_{target_arch}'
     command = f'call "{vcvars}" {target_argument} >nul && set'
-    configured = subprocess.run(['cmd.exe', '/d', '/c', command], capture_output=True,
-        text=True, check=True, encoding='mbcs', errors='replace')
+    # Pass cmd's command line as raw text. Building an argv list makes Python
+    # escape the quotes in the vcvars path with backslashes; cmd.exe does not
+    # treat those as quote escapes and fails when Visual Studio is under a
+    # directory containing spaces.
+    configured = subprocess.run(f'cmd.exe /d /c {command}', capture_output=True,
+        text=True, check=False, encoding='mbcs', errors='replace')
+    if configured.returncode:
+        detail = (configured.stderr or configured.stdout).strip()[-2000:]
+        raise RuntimeError('Visual Studio C++ environment setup failed' + (': ' + detail if detail else '.'))
     for line in configured.stdout.splitlines():
         separator = line.find('=')
         if separator > 0:

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f5f7fb" />
     <title>ManiVault Studio</title>
-    <link rel="stylesheet" href="/ui/styles.css?v=21" />
+    <link rel="stylesheet" href="/ui/styles.css?v=22" />
   </head>
   <body class="page-loading">
     <div
@@ -181,24 +181,36 @@
             </div>
             <details class="build-tuning">
               <summary>Build options</summary>
-              <label for="buildJobs">Parallel jobs</label
-              ><select
+              <label for="buildJobs">Compiler jobs</label
+              ><input
                 id="buildJobs"
-                aria-label="Parallel build jobs"
-                title="Auto uses available memory and CPU limits. Higher manual values can use substantial memory. Lower values help if other apps need resources."
-                onchange="localStorage.setItem('buildJobs',this.value)"
-              >
-                <option value="0">Auto · memory-aware</option>
-                <option value="1">Low memory · 1 job</option>
-                <option value="2">Balanced · 2 jobs</option>
-                <option value="4">Fast · 4 jobs</option>
-                <option value="8">High memory · 8 jobs</option>
-                <option value="12">Very fast · 12 jobs</option>
-                <option value="16">Very fast · 16 jobs</option>
-                <option value="24">Workstation · 24 jobs</option>
-                <option value="32">Workstation · 32 jobs</option>
-              </select>
-              <span class="small build-option-help">Auto adapts to available memory and CPU limits. Dependency builds split the job budget across independent packages and compiler workers.</span>
+                type="number"
+                min="0"
+                max="128"
+                step="1"
+                value="0"
+                inputmode="numeric"
+                aria-label="Compiler job limit"
+                title="0 automatically chooses a memory-aware limit from available RAM and CPU capacity. Set 1–128 to choose a limit."
+              />
+              <span class="small build-option-help">0 = Auto. Choose 1–128 compiler workers. Automatic mode uses available memory and CPU limits.</span>
+              <label for="portJobs">Dependency package workers</label
+              ><input
+                id="portJobs"
+                type="number"
+                min="0"
+                max="128"
+                step="1"
+                value="0"
+                inputmode="numeric"
+                aria-label="Dependency package worker limit"
+                title="0 automatically balances independent dependency packages against compiler workers. Manual values are capped by the compiler job limit."
+              />
+              <span class="small build-option-help">0 = Auto. Increase to build more independent libraries at once; the worker limit is bounded by the compiler job limit.</span>
+              <label class="check" title="Print full CMake and Ninja commands for project builds.">
+                <input type="checkbox" id="verboseBuild" /> Detailed build output
+              </label>
+              <span class="small build-option-help">Detailed output helps diagnose build failures and creates longer logs.</span>
               <label
                 class="check plan-option"
                 title="Rehearse saved project settings without downloading dependencies, compiling, or creating an installer. A run record is still saved."
@@ -620,7 +632,7 @@
     </dialog>
     <div id="appTooltip" role="tooltip" hidden></div>
     <script src="/ui/selection.js?v=1" defer></script>
-    <script src="/ui/app.js?v=26" defer></script>
+    <script src="/ui/app.js?v=27" defer></script>
     <script src="/ui/signing.js?v=1" defer></script>
     <script src="/ui/materials.js?v=1" defer></script>
   </body>

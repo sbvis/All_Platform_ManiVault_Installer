@@ -22,6 +22,26 @@ def verify_artifacts(source: Path, entry: dict) -> None:
             raise ValueError(f"{entry['name']} source is incomplete: required file {value} is missing. Uninstall this cached source and install it again.")
 
 
+def pinned_checkout_ready(source: Path, entry: dict, version: str) -> bool:
+    actual = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], capture_output=True, text=True)
+    expected = subprocess.run(['git', '-C', str(source), 'rev-parse', '--verify', f'{version}^{{commit}}'], capture_output=True, text=True)
+    if actual.returncode or expected.returncode or actual.stdout.strip() != expected.stdout.strip():
+        return False
+    patch_name = str(entry.get('patch_file') or '').strip()
+    if patch_name:
+        patch_file = (Path(__file__).parent / patch_name).resolve()
+        if not patch_file.is_file():
+            return False
+        patch_text = patch_file.read_bytes().replace(b'\r\n', b'\n')
+        forward = subprocess.run(['git', 'apply', '--check', '-p1'], cwd=source,
+                                  input=patch_text, capture_output=True)
+        reverse = subprocess.run(['git', 'apply', '--check', '--reverse', '-p1'], cwd=source,
+                                  input=patch_text, capture_output=True)
+        if forward.returncode and reverse.returncode:
+            return False
+    return True
+
+
 def install_source(name: str, root: Path = ROOT) -> Path:
     manifest_path = root / 'installer_database/source_pins.json'
     entry = next((item for item in json.loads(manifest_path.read_text())['dependencies'] if item['name'] == name), None)
@@ -35,17 +55,35 @@ def install_source(name: str, root: Path = ROOT) -> Path:
     marker = source / str(entry.get('version_file') or '.installer-version')
     if source.is_dir():
         if marker.is_file() and marker.read_text().strip() == version:
-            verify_artifacts(source, entry)
-            print(f'{name} {version} is already installed.')
-            return source
-        check = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], capture_output=True, text=True)
-        expected = subprocess.run(['git', '-C', str(source), 'rev-parse', '--verify', f'{version}^{{commit}}'], capture_output=True, text=True)
-        if check.returncode == expected.returncode == 0 and check.stdout.strip() == expected.stdout.strip():
-            verify_artifacts(source, entry)
-            if entry.get('version_file'):
-                marker.write_text(version + '\n')
-            return source
-        raise ValueError('The cache folder contains another version. Change version to use a new cache folder.')
+            try:
+                verify_artifacts(source, entry)
+            except ValueError:
+                cache_valid = False
+            else:
+                cache_valid = pinned_checkout_ready(source, entry, version)
+            if not cache_valid:
+                # A stale receipt must not make an incomplete, modified, or
+                # wrong-revision checkout look reusable. Preserve it for
+                # recovery, then fetch the verified pinned source below.
+                previous = libraries / '.previous_sources' / f'{name}-incomplete'
+                if previous.exists():
+                    import time
+                    previous = previous.with_name(previous.name + '-' + str(int(time.time())))
+                previous.parent.mkdir(parents=True, exist_ok=True)
+                source.rename(previous)
+                print(f'Preserved invalid {name} source in {previous}; reinstalling the pinned source.', flush=True)
+            else:
+                print(f'{name} {version} is already installed.')
+                return source
+        if source.exists():
+            check = subprocess.run(['git', '-C', str(source), 'rev-parse', 'HEAD'], capture_output=True, text=True)
+            expected = subprocess.run(['git', '-C', str(source), 'rev-parse', '--verify', f'{version}^{{commit}}'], capture_output=True, text=True)
+            if check.returncode == expected.returncode == 0 and check.stdout.strip() == expected.stdout.strip():
+                verify_artifacts(source, entry)
+                if entry.get('version_file'):
+                    marker.write_text(version + '\n')
+                return source
+            raise ValueError('The cache folder contains another version. Change version to use a new cache folder.')
     url = str(entry.get('sourceUrl') or '')
     if not re.fullmatch(r'https://(?:github|gitlab)\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?', url):
         raise ValueError('Set this source’s repository URL before installing.')

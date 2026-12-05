@@ -7,6 +7,10 @@
       "version": "v3.3.2",
       "cmake_variable": "CPM_umappp_SOURCE",
       "patch_file": "patches/umappp-3.3.2-no-export.patch",
+      "artifacts": [
+        "CMakeLists.txt",
+        "cmake/Config.cmake.in"
+      ],
       "required": true,
       "sourceUrl": "https://github.com/libscran/umappp"
     },

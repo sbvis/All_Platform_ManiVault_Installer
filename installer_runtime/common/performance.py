@@ -38,12 +38,14 @@ def automatic_jobs(cores: int | None = None, memory_bytes: int | None = None) ->
     # Qt/WebEngine compiles can be memory-heavy. Use currently available RAM,
     # reserve about 4 GiB per compiler, and allow larger build hosts to scale.
     memory_jobs = max(1, memory_bytes // (4 * 1024**3)) if memory_bytes else 2
-    return max(1, min(cores, memory_jobs, 32))
+    return max(1, min(cores, memory_jobs, 128))
 
 
-def vcpkg_parallelism(total_jobs: int | None = None) -> tuple[int, int]:
+def vcpkg_parallelism(total_jobs: int | None = None,
+                      port_jobs: int | None = None) -> tuple[int, int]:
     """Split one total CPU budget between parallel ports and each port's build."""
     total = max(1, int(total_jobs or automatic_jobs()))
-    concurrent_ports = min(4, max(1, total // 2))
+    requested = int(port_jobs or 0)
+    concurrent_ports = min(total, requested) if requested else min(4, max(1, total // 2))
     compiler_jobs = max(1, total // concurrent_ports)
     return concurrent_ports, compiler_jobs

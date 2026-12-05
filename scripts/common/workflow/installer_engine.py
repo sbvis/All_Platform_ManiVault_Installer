@@ -36,10 +36,23 @@ DB = ROOT / "installer_database" / "projects.json"
 SCRIPTS = ROOT / "scripts"
 LIVE_LOG_PATH: Path | None = None
 LIVE_LOG_HANDLE: Any = None
+LIVE_RUNTIME_LOG_HANDLE: Any = None
 LIVE_RUNTIME_DIR: Path | None = None
 RUN_FINALIZED = False
 ACTIVE_CHILD: subprocess.Popen[str] | None = None
 ENGINE_PAUSED = False
+RUN_STARTED_MONOTONIC: float | None = None
+
+
+def format_duration(seconds: float) -> str:
+    total = max(0, int(seconds))
+    hours, remainder = divmod(total, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h {minutes:02}m {seconds:02}s"
+    if minutes:
+        return f"{minutes}m {seconds:02}s"
+    return f"{seconds}s"
 
 
 def system_install_prefixes(entries: list[dict[str, Any]], platform_name: str,
@@ -59,6 +72,11 @@ def emit(*args: Any, **kwargs: Any) -> None:
     output = kwargs.get("file", sys.stdout)
     try:
         builtins.print(*(display_text(value, ROOT) if isinstance(value, (str, Path)) else value for value in args), **kwargs)
+        if LIVE_RUNTIME_LOG_HANDLE is not None and output is sys.stdout:
+            sep, end = kwargs.get("sep", " "), kwargs.get("end", "\n")
+            values = [display_text(value, ROOT) if isinstance(value, (str, Path)) else str(value) for value in args]
+            LIVE_RUNTIME_LOG_HANDLE.write(sep.join(values) + end)
+            LIVE_RUNTIME_LOG_HANDLE.flush()
     except BrokenPipeError:
         if output is sys.stdout:
             sys.stdout = open(os.devnull, "w")
@@ -526,7 +544,13 @@ def workflow_stage(number, stage_logs, operation, *args, **kwargs):
                 stage_state["elapsed_seconds"] = elapsed
                 timing = f"[studio-stage-time:{number}:{elapsed}]"
                 emit(timing, flush=True)
-                stage_logs.append(("INFO", "workflow", timing))
+                label = operation.__name__.replace("_", " ").capitalize()
+                workflow_elapsed = (time.monotonic() - RUN_STARTED_MONOTONIC
+                                   if RUN_STARTED_MONOTONIC is not None else elapsed)
+                timing_message = (f"Stage {number} · {label} duration: {format_duration(elapsed)}; "
+                                  f"workflow elapsed {format_duration(workflow_elapsed)}.")
+                emit(timing_message, flush=True)
+                stage_logs.append(("INFO", "workflow timing", timing_message))
         if LIVE_RUNTIME_DIR is not None:
             try:
                 temporary = LIVE_RUNTIME_DIR / 'stage.json.tmp'
@@ -904,6 +928,17 @@ def append_run(book: Any, profile: str, action: str, started: str, status: str, 
 def finalize_run(*args: Any, **kwargs: Any) -> None:
     """Persist a terminal run state before allowing runtime metadata cleanup."""
     global RUN_FINALIZED
+    logs = kwargs.get("logs")
+    started = args[3] if len(args) > 3 else None
+    if logs is not None and started:
+        try:
+            elapsed = (dt.datetime.now(dt.timezone.utc) -
+                       dt.datetime.fromisoformat(str(started).replace("Z", "+00:00"))).total_seconds()
+            summary = "Total workflow time: " + format_duration(elapsed)
+            emit(summary, flush=True)
+            logs.append(("INFO", "workflow timing", summary))
+        except (TypeError, ValueError):
+            pass
     append_run(*args, **kwargs)
     RUN_FINALIZED = True
 
@@ -923,7 +958,9 @@ def main() -> int:
     clean_group.add_argument("--clean", dest="skip_clean", action="store_false")
     parser.add_argument("--dependency-mode", choices=("if-missing", "always", "skip"))
     parser.add_argument("--run-id", help="Use a caller-provided ID to group this operation and its activity")
-    parser.add_argument("--jobs", type=int, choices=range(0, 33), default=0)
+    parser.add_argument("--jobs", type=int, choices=range(0, 129), default=0)
+    parser.add_argument("--port-jobs", type=int, choices=range(0, 129), default=0)
+    parser.add_argument("--verbose-build", action="store_true")
     parser.add_argument("--dependency")
     parser.add_argument("--dependency-kind", choices=("recipe", "pin"))
     parser.add_argument("--dependency-plan", help="Confirmed dependency removal order as JSON")
@@ -931,6 +968,8 @@ def main() -> int:
     args.jobs = args.jobs or automatic_jobs()
     os.environ["BUILD_JOBS"] = str(args.jobs)
     os.environ["CMAKE_BUILD_PARALLEL_LEVEL"] = str(args.jobs)
+    os.environ["VCPKG_PORT_JOBS"] = str(args.port_jobs)
+    os.environ["BUILD_VERBOSE"] = "1" if args.verbose_build else "0"
     if args.action == "list":
         book, projects, _, _, _ = load_database()
         emit(json.dumps([{"id": key, "name": val(row, "Display name", key), "version": val(row, "App version")} for key, row in projects.items()]))
@@ -940,6 +979,8 @@ def main() -> int:
         parser.error("profile is required for this action")
     profile, action = args.profile, args.action
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    global RUN_STARTED_MONOTONIC
+    RUN_STARTED_MONOTONIC = time.monotonic()
     run_id = args.run_id or str(uuid.uuid4())
     # Run IDs are used as directory names. Reject path separators and traversal.
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,119}", run_id) or run_id in {".", ".."}:
@@ -976,14 +1017,16 @@ def main() -> int:
             raise ValueError("App version must follow semantic versioning, such as 1.2.3 or 1.2.3-beta.1")
         dependency_path = runtime_dir / "dependencies.json"
         runtime_dir.mkdir(parents=True, exist_ok=True)
-        global LIVE_LOG_PATH, LIVE_LOG_HANDLE, LIVE_RUNTIME_DIR
+        global LIVE_LOG_PATH, LIVE_LOG_HANDLE, LIVE_RUNTIME_LOG_HANDLE, LIVE_RUNTIME_DIR
         LIVE_RUNTIME_DIR = runtime_dir
         LIVE_LOG_PATH = ROOT / "installer_database/local/run_output" / f"{run_id}.log"
         LIVE_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         try:
             (runtime_dir / "live.log").symlink_to(LIVE_LOG_PATH)
         except OSError:
-            pass  # Windows may disallow symlinks; the authoritative full log remains available.
+            # Keep live output readable to the Activity view when Windows has
+            # not enabled developer-mode symlink creation.
+            LIVE_RUNTIME_LOG_HANDLE = (runtime_dir / "live.log").open("w", encoding="utf-8", buffering=1)
         LIVE_LOG_HANDLE = LIVE_LOG_PATH.open("w", encoding="utf-8", buffering=1)
         # Keep the plain integer PID file for compatibility with installer_app.py.
         pid_tmp = runtime_dir / "pid.tmp"
@@ -1184,6 +1227,9 @@ def main() -> int:
         if LIVE_LOG_HANDLE is not None:
             LIVE_LOG_HANDLE.close()
             LIVE_LOG_HANDLE = None
+        if LIVE_RUNTIME_LOG_HANDLE is not None:
+            LIVE_RUNTIME_LOG_HANDLE.close()
+            LIVE_RUNTIME_LOG_HANDLE = None
         if RUN_FINALIZED:
             shutil.rmtree(runtime_dir, ignore_errors=True)
         else:

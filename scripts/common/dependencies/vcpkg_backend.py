@@ -336,7 +336,8 @@ def main() -> int:
     cache = libraries / '.vcpkg/binary-cache'
     cache.mkdir(parents=True, exist_ok=True)
     total_jobs = int(os.environ.get('BUILD_JOBS') or os.environ.get('CMAKE_BUILD_PARALLEL_LEVEL') or automatic_jobs())
-    port_jobs, compiler_jobs = vcpkg_parallelism(total_jobs)
+    requested_port_jobs = int(os.environ.get('VCPKG_PORT_JOBS') or 0)
+    port_jobs, compiler_jobs = vcpkg_parallelism(total_jobs, requested_port_jobs)
     env = dict(os.environ, VCPKG_DISABLE_METRICS='1', VCPKG_MAX_CONCURRENCY=str(port_jobs),
                BUILD_JOBS=str(compiler_jobs), CMAKE_BUILD_PARALLEL_LEVEL=str(compiler_jobs))
     env.pop('VCPKG_FEATURE_FLAGS', None)
