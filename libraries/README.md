@@ -1,9 +1,19 @@
-# Dependency storage
+# Local dependency storage
 
-This directory holds generated dependency sources, build outputs, Qt kits, and vcpkg packages. Only this README belongs in Git; source archives and caches are downloaded as needed.
+This folder is the dedicated home for downloaded and built third-party libraries. Generated contents are ignored by Git; only this guide is tracked.
 
-The catalog is `../installer_database/dependencies.json`. The dependency manager preserves each library's existing application-facing install folder while delegating package preparation to custom vcpkg ports. HDILib remains a direct build. Source-only pins remain managed separately.
+## Managed locations
 
-The pinned vcpkg checkout is in `.tools/vcpkg/`. Generated ports, the local package manifest, installed packages, binary cache, and previous published output folders are under `.vcpkg/`. Set `VCPKG_BINARY_SOURCES` to use an external cache. Native recipes remain universal regardless of the host triplet.
+- `qt/<version>/<platform>/` contains the selected Qt kit.
+- `native/<platform>-<architecture>/installed/` contains vcpkg-managed packages and their installed headers, binaries, and CMake package files.
+- `native/<platform>-<architecture>/binary-cache/` contains reusable package archives for project builds.
+- `.tools/vcpkg/` contains the pinned vcpkg checkout. `.vcpkg/` contains dependency manifests, overlay ports/triplets, installed dependency packages, buildtrees, and the dependency binary cache.
+- `.downloads/` contains downloaded dependency archives while they are being prepared.
 
-Deleting package caches makes future preparations rebuild or redownload packages. Use the application's uninstall action to remove an installed library with recovery information.
+Project source checkouts belong in the repository's `sources/` directory, compiler/build trees and installer staging belong in `builds/`, and completed installers belong in `application/`. Qt download archives are kept in `.downloads/qt/`. The application resolves these paths from the checkout root so they do not spill into arbitrary working directories.
+
+## Windows Qt WebEngine path limit
+
+The upstream Qt WebEngine vcpkg port rejects build-tree paths longer than 22 characters. Windows therefore uses a short, hidden cache namespace at the drive root (`<drive>:\.mv\bXX`) for the isolated WebEngine working directory. This is only an intermediate build tree; final installed libraries and reusable package archives still live in `libraries/native/...`. The application creates the short path automatically and does not relocate or delete existing user folders.
+
+Removing generated dependency contents forces downloads or rebuilds on later runs. Use the application's dependency removal controls when removing a registered dependency so the registry and its files stay synchronized.

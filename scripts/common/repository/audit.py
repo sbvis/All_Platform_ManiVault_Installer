@@ -21,7 +21,8 @@ PATTERNS = {
 }
 PATH_FIELDS = {'Source root', 'Build root', 'Install directory', 'Install copy directory',
                'DMG staging directory', 'Core source directory', 'Qt directory', 'Vulkan SDK directory',
-               'Projects JSON', 'App JSON', 'App icon', 'DMG background', 'Folder icons directory',
+               'Projects JSON', 'App JSON', 'App icon', 'Windows icon', 'Windows installer background',
+               'Windows installer header image', 'Linux icon', 'Main folder icon', 'DMG background', 'Folder icons directory',
                'License directory', 'Assets directory', 'Installer materials root'}
 PRIVATE_NAMES = {'.env', 'id_rsa', 'id_ed25519', 'id_ecdsa', '.netrc', '.npmrc', '.pypirc'}
 

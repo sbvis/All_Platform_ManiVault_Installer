@@ -1,10 +1,42 @@
 """Windows Qt deployment output packaged as an NSIS setup executable."""
 from pathlib import Path
 import shutil
+import subprocess
+import uuid
+from scripts.common.filesystem import remove_tree
 from scripts.common.packaging import publish_installer
 
 
 class WindowsPackaging:
+    def prepare_windows_artwork(self, core_source: Path | None = None):
+        assets = self.context.get('assets', {})
+        asset_directory = self.resolve(str(assets.get('Assets directory') or ''), self.root / 'installer_materials' / 'projects' / self.profile / 'assets')
+        custom_icon = str(assets.get('Windows icon') or '').strip()
+        icon_setting = self.resolve(custom_icon, self.root) if custom_icon else None
+        brand_candidates = [asset_directory / filename for filename in ('Cytosplore.png', 'ManiVault.png', 'icon.png', 'app.png')]
+        logo = icon_setting if icon_setting and icon_setting.suffix.lower() != '.ico' else next((path for path in brand_candidates if path.is_file()), None)
+        if not (logo and logo.is_file()): logo = None
+        custom_sidebar = str(assets.get('Windows installer background') or '').strip()
+        custom_header = str(assets.get('Windows installer header image') or '').strip()
+        artwork_directory = self.build / 'windows-installer-artwork'
+        script = self.root / 'scripts/platforms/windows/installer_artwork.ps1'
+        shell = shutil.which('pwsh') or shutil.which('powershell')
+        if not shell:
+            raise RuntimeError('PowerShell is required to prepare Windows installer artwork.')
+        sidebar_source = self.resolve(custom_sidebar, self.root) if custom_sidebar else asset_directory / 'SplashScreenBackground.png'
+        header_source = self.resolve(custom_header, self.root) if custom_header else None
+        command = [shell, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(script),
+            '-OutputDirectory', str(artwork_directory), '-Title', str(self.project.get('Display name', self.profile)),
+            '-LogoPath', str(logo) if logo else '', '-SidebarSource', str(sidebar_source) if sidebar_source.is_file() else '',
+            '-HeaderSource', str(header_source) if header_source and header_source.is_file() else '']
+        subprocess.run(command, check=True, capture_output=True, text=True)
+        generated_icon = artwork_directory / 'application.ico'
+        icon_path = icon_setting if icon_setting and icon_setting.suffix.lower() == '.ico' else generated_icon
+        if core_source is not None and icon_path.is_file():
+            core_icon = core_source / 'res/icons/AppIcon.ico'
+            if core_icon.parent.is_dir(): shutil.copy2(icon_path, core_icon)
+        return icon_path, artwork_directory / 'welcome-finish.bmp', artwork_directory / 'header.bmp'
+
     def windows_package(self, payloads: dict[str, tuple[Path, str]], executable: str | None = None):
         if isinstance(payloads, Path):
             payloads = {self.arch: (payloads, executable or '')}
@@ -14,21 +46,27 @@ class WindowsPackaging:
         package_output = self.build / 'package-output'
         package_output.mkdir(parents=True, exist_ok=True)
         name = self.profile + '_v' + self.project['App version'] + '_windows_' + ('universal' if len(payloads) > 1 else next(iter(payloads)))
-        universal_stage = self.build.parent / 'windows-universal-stage'
-        if universal_stage.exists(): shutil.rmtree(universal_stage)
+        # Each packaging run gets an isolated stage. A fixed path can collide
+        # with another profile/run, while unique stages ensure old payloads
+        # can never leak into a newly generated setup.
+        universal_stage = self.build.parent / ('windows-package-stage-' + uuid.uuid4().hex[:12])
         universal_stage.mkdir(parents=True)
         executable_names = set()
+        is_universal = len(payloads) > 1
         for arch, (source, name_for_arch) in payloads.items():
             if not name_for_arch or not source.is_dir():
                 raise RuntimeError(f'The {arch} Windows runtime payload is missing; build it before packaging.')
             executable_names.add(name_for_arch)
-            shutil.copytree(source, universal_stage / arch)
+            shutil.copytree(source, universal_stage / arch if is_universal else universal_stage,
+                            dirs_exist_ok=not is_universal)
         if len(executable_names) != 1:
             raise RuntimeError('Windows architecture payloads must use the same application executable name.')
         executable = next(iter(executable_names))
         app_label = str(self.project.get('Display name', self.profile)).replace('"', '')
         package_description = str(self.project.get('Package description') or self.project.get('Description') or f'{app_label} installer')
-        shortcut = f'$SMPROGRAMS\\{app_label}.lnk'
+        install_relative = f'{next(iter(payloads))}\\' if is_universal else ''
+        installed_executable = install_relative + executable
+        shortcut = f'$SMPROGRAMS\\$STARTMENU_FOLDER\\{app_label}.lnk'
         def q(value): return '[==[' + str(value).replace('\\', '/') + ']==]'
         install_commands = [
             "System::Call 'kernel32::IsWow64Process2(p -1, *i .r0, *i .r1)i.r2'",
@@ -61,30 +99,43 @@ class WindowsPackaging:
                     'Abort',
                     'mv_supported_arm64:',
                 ]
-            install_commands.append(f'CreateShortCut "{shortcut}" "$INSTDIR\\{arch}\\{executable}"')
+            install_commands.append(f'CreateShortCut "{shortcut}" "$INSTDIR\\{install_relative}{executable}"')
         uninstall_commands = [f'Delete "{shortcut}"']
         values = {'CPACK_GENERATOR': 'NSIS', 'CPACK_PACKAGE_NAME': self.project.get('Display name', self.profile),
             'CPACK_PACKAGE_DESCRIPTION': package_description,
             'CPACK_PACKAGE_VERSION': self.project['App version'], 'CPACK_PACKAGE_FILE_NAME': name,
             'CPACK_PACKAGE_DIRECTORY': package_output, 'CPACK_PACKAGE_INSTALL_DIRECTORY': self.project.get('Display name', self.profile),
+            'CPACK_NSIS_INSTALL_ROOT': '$PROGRAMFILES64',
+            'CPACK_NSIS_EXECUTABLES_DIRECTORY': '.',
+            'CPACK_NSIS_PACKAGE_NAME': app_label,
+            'CPACK_NSIS_UNINSTALL_NAME': 'Uninstall',
             'CPACK_NSIS_DISPLAY_NAME': self.project.get('Display name', self.profile), 'CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL': 'ON',
+            'CPACK_NSIS_WELCOME_TITLE': str(self.context.get('assets', {}).get('Windows welcome title') or f'Welcome to {app_label} Setup'),
+            'CPACK_NSIS_FINISH_TITLE': str(self.context.get('assets', {}).get('Windows finish title') or f'{app_label} is ready'),
             'CPACK_NSIS_EXTRA_PREINSTALL_COMMANDS': '\n'.join(preinstall_commands),
             'CPACK_NSIS_EXTRA_INSTALL_COMMANDS': '\n'.join(install_commands),
             'CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS': '\n'.join(uninstall_commands)}
         # CPack's NSIS template always emits MUI_PAGE_LICENSE. Give it a real
         # document when the project bundles one, otherwise disable that page.
-        license_dir = universal_stage / next(iter(payloads)) / 'license'
+        license_dir = universal_stage / next(iter(payloads)) / 'license' if is_universal else universal_stage / 'license'
         license_file = next((candidate for candidate in (license_dir / 'license.txt', license_dir / 'LICENSE', license_dir / 'License.txt') if candidate.is_file()), None)
         if license_file:
             values['CPACK_RESOURCE_FILE_LICENSE'] = license_file
         else:
             values['CPACK_NSIS_IGNORE_LICENSE_PAGE'] = 'ON'
-        icon = self.context.get('assets', {}).get('Windows icon')
-        if icon:
-            icon_path = self.resolve(icon, self.root)
-            if not icon_path.is_file(): raise RuntimeError('The configured Windows installer icon is missing.')
+        icon_path, sidebar_path, header_path = self.prepare_windows_artwork()
+        installed_icon_name = 'Application.ico'
+        if icon_path.is_file(): shutil.copy2(icon_path, universal_stage / installed_icon_name)
+        if icon_path.is_file():
             values['CPACK_NSIS_MUI_ICON'] = icon_path
             values['CPACK_NSIS_MUI_UNIICON'] = icon_path
+            values['CPACK_NSIS_INSTALLED_ICON_NAME'] = installed_icon_name
+        if sidebar_path.is_file(): values['CPACK_NSIS_MUI_WELCOMEFINISHPAGE_BITMAP'] = sidebar_path
+        if header_path.is_file(): values['CPACK_NSIS_MUI_HEADERIMAGE'] = header_path
+        # A universal installer selects its native payload at install time;
+        # a fixed finish-page path would point to only one architecture.
+        if not is_universal:
+            values['CPACK_NSIS_MUI_FINISHPAGE_RUN'] = executable
         from scripts.platforms.windows.toolchain import nsis
         makensis = nsis()
         values['CPACK_NSIS_EXECUTABLE'] = makensis
@@ -97,3 +148,4 @@ class WindowsPackaging:
         if not artifact.is_file(): raise RuntimeError('Windows packaging produced no installer.')
 
         publish_installer(artifact, self.output / artifact.name)
+        remove_tree(universal_stage)

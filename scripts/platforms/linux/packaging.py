@@ -42,7 +42,7 @@ class LinuxPackaging:
         (appdir / 'manivault.desktop').write_text('[Desktop Entry]\nType=Application\nName=' + self.project.get('Display name', self.profile).replace('\n', ' ') + '\nExec=AppRun\nIcon=manivault\nCategories=Science;\n')
         import base64
         # Default valid PNG; projects can supply their own cross-platform PNG icon.
-        icon = self.resolve(self.context.get('assets', {}).get('Linux icon') or self.context.get('assets', {}).get('Main folder icon', ''), self.root / 'installer_materials/projects' / self.profile / 'main-folder-icon.png')
+        icon = self.resolve(self.context.get('assets', {}).get('Linux icon') or self.context.get('assets', {}).get('Main folder icon', ''), self.root / 'installer_materials/projects' / self.profile / 'linux/app-icon.png')
         if icon.is_file(): shutil.copy2(icon, appdir / ('manivault' + icon.suffix.lower()))
         else: (appdir / 'manivault.png').write_bytes(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII='))
         tool = shutil.which('appimagetool')

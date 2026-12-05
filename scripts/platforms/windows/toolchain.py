@@ -5,19 +5,45 @@ import shutil
 import subprocess
 
 
+def ninja(environment=None):
+    """Find Ninja even when a per-user package install is not on PATH."""
+    environment = environment or os.environ
+    found = shutil.which('ninja', path=environment.get('PATH'))
+    if found:
+        return found
+    candidates = [
+        Path(os.environ.get('ProgramFiles', '')) / 'CMake/bin/ninja.exe',
+        Path.home() / '.local/bin/ninja.exe',
+    ]
+    for program_files in (os.environ.get('ProgramFiles'), os.environ.get('ProgramFiles(x86)')):
+        if program_files:
+            candidates.extend(Path(program_files).glob('Microsoft Visual Studio/*/*/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe'))
+    for candidate in candidates:
+        if str(candidate) and candidate.is_file():
+            return str(candidate)
+    winget = Path(os.environ.get('LOCALAPPDATA', '')) / 'Microsoft/WinGet/Packages'
+    if winget.is_dir():
+        for package in sorted(winget.glob('Ninja-build.Ninja_*')):
+            executable = package / 'ninja.exe'
+            if executable.is_file():
+                return str(executable)
+    return None
+
+
 def vswhere():
     found = shutil.which('vswhere')
     candidate = Path(os.environ.get('ProgramFiles(x86)', '')) / 'Microsoft Visual Studio/Installer/vswhere.exe'
     return found or (str(candidate) if candidate.is_file() else None)
 
 
-def generator(architecture='x64', force_visual_studio=False):
+def generator(architecture='x64', force_visual_studio=False, environment=None):
     if architecture not in {'x64', 'arm64'}:
         raise ValueError(f'Unsupported Windows target architecture: {architecture}')
-    if not shutil.which('ninja'):
+    executable = ninja(environment)
+    if not executable:
         raise RuntimeError('Ninja is required for Windows CMake builds. Install Ninja and retry.')
     # initialize_ninja_msvc() must be called first when C++ tools are not in PATH.
-    return ['-G', 'Ninja']
+    return ['-G', 'Ninja', '-DCMAKE_MAKE_PROGRAM=' + executable]
 
 
 def initialize_ninja_msvc(environment, architecture='x64'):
@@ -25,8 +51,12 @@ def initialize_ninja_msvc(environment, architecture='x64'):
     target_arch = {'x64': 'x64', 'arm64': 'arm64'}.get(architecture)
     if target_arch is None:
         raise ValueError(f'Unsupported Windows target architecture: {architecture}')
-    if not shutil.which('ninja', path=environment.get('PATH')):
+    ninja_executable = ninja(environment)
+    if not ninja_executable:
         raise RuntimeError('Ninja is required for Windows CMake builds. Install Ninja and retry.')
+    ninja_directory = str(Path(ninja_executable).parent)
+    if ninja_directory not in environment.get('PATH', '').split(os.pathsep):
+        environment['PATH'] = ninja_directory + os.pathsep + environment.get('PATH', '')
     host_arch = 'arm64' if 'arm64' in environment.get('PROCESSOR_ARCHITECTURE', '').lower() else 'x64'
     active_target = environment.get('VSCMD_ARG_TGT_ARCH', '').lower()
     if shutil.which('cl', path=environment.get('PATH')) and (active_target == target_arch or (not active_target and host_arch == target_arch)):

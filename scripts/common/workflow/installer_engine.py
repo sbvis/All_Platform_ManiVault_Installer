@@ -408,9 +408,9 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
         "VULKAN_SDK": str(absolute(val(project, "Vulkan SDK directory") or os.environ.get("VULKAN_SDK", ""), Path.home() / "VulkanSDK" / val(project, "Vulkan SDK version", "1.4.350.0") / "macOS")),
         "INSTALLER_MATERIALS_ROOT": str(base), "INSTALLER_MATERIALS": str(base),
         "PROJECTS_SOURCE_FILE": asset_path("Projects JSON", base / "projects.json"), "APP_CONFIG_SOURCE_FILE": asset_path("App JSON", base / "app.json"),
-        "APP_ICON_FILE": asset_path("App icon", base / "appimage-manivault.icns"), "DMG_BACKGROUND_IMAGE": asset_path("DMG background", base / "dmg-background-manivault.png"),
-        "FOLDER_ICONS_DIR": asset_path("Folder icons directory", base / "folderIcons-manivault"), "APPLY_FOLDER_ICONS": "true" if truth(asset.get("Apply folder icons")) else "false",
-        "MAIN_FOLDER_ICON_FILE": asset_path("Main folder icon", base / "main-folder-icon.png"),
+        "APP_ICON_FILE": asset_path("App icon", base / "macos/appimage-manivault.icns"), "DMG_BACKGROUND_IMAGE": asset_path("DMG background", base / "macos/dmg-background-manivault.png"),
+        "FOLDER_ICONS_DIR": asset_path("Folder icons directory", base / "macos/folderIcons-manivault"), "APPLY_FOLDER_ICONS": "true" if truth(asset.get("Apply folder icons")) else "false",
+        "MAIN_FOLDER_ICON_FILE": asset_path("Main folder icon", base / "macos/main-folder-icon.png"),
         "LICENSE_DIR": asset_path("License directory", base / "license"), "ASSETS_DIR": asset_path("Assets directory", base / "assets"),
         "MIN_CORE_VERSION_MAJOR": core_parts.group(1), "MIN_CORE_VERSION_MINOR": core_parts.group(2),
         "MIN_CORE_VERSION_PATCH": core_parts.group(3), "MIN_CORE_VERSION_SUFFIX": core_parts.group(4),
@@ -835,7 +835,7 @@ def diagnose_project(profile: str, project: dict[str, Any], assets: list[dict[st
         report(parent.exists() and os.access(parent, os.W_OK), f"Writable path for {key}: {destination}", "Choose a writable location in the Projects sheet.")
 
     asset = next((row for row in assets if val(row, "Profile ID") == profile), {})
-    for key in ("Projects JSON", "App JSON", "App icon", "DMG background", "Folder icons directory", "License directory", "Assets directory"):
+    for key in ("Projects JSON", "App JSON", "App icon", "Main folder icon", "Linux icon", "Windows icon", "Windows installer background", "Windows installer header image", "DMG background", "Folder icons directory", "License directory", "Assets directory"):
         value = val(asset, key)
         if value:
             path = absolute(value, ROOT)

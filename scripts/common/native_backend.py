@@ -19,6 +19,7 @@ from installer_runtime.common.platform import host, architecture, target_archite
 from installer_runtime.common.performance import automatic_jobs, vcpkg_parallelism
 from installer_runtime.common.dependency_config import manifest_data, identity
 from vcpkg_backend import bootstrap, dependency_order
+from scripts.common.filesystem import remove_tree
 from installer_runtime.common.system_install import inspect_system_install
 from scripts.common.operation_lock import dependency_operation
 from scripts.platforms.windows.packaging import WindowsPackaging
@@ -256,11 +257,13 @@ class Backend(WindowsPackaging, LinuxPackaging):
             subprocess.run([str(x) for x in command], cwd=cwd or ROOT, env=env or self.env, check=True)
 
     def check(self) -> int:
-        missing = [name for name in ['git', 'cmake', 'ninja'] if not shutil.which(name)]
+        missing = [name for name in ['git', 'cmake'] if not shutil.which(name)]
+        if self.system != 'windows' and not shutil.which('ninja'):
+            missing.append('ninja')
         if self.system == 'windows':
             from scripts.platforms.windows.toolchain import generator, nsis
             try:
-                generator(self.arch, force_visual_studio=self.arch != architecture())
+                generator(self.arch, force_visual_studio=self.arch != architecture(), environment=self.env)
                 nsis()
             except RuntimeError as exc:
                 missing.append(str(exc))
@@ -520,16 +523,16 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             for port, users in shared.items():
                 print('Keeping shared package ' + port + ': required by ' + ', '.join(users))
         if name == 'hdilib-vulkan' and self.hdi.exists():
-            shutil.rmtree(self.hdi)
+            remove_tree(self.hdi)
             for previous in self.state.glob('hdilib-uninstalled-*'):
                 if previous.is_dir() and not previous.is_symlink():
-                    shutil.rmtree(previous)
+                    remove_tree(previous)
         if name == 'qt' and 'qt' not in self.system_prefixes:
             from scripts.common.dependencies.qt_binary import kit_path
             kit = kit_path(ROOT / 'libraries', self.system, self.arch, entry['version'])
             qt_root = (ROOT / 'libraries/qt').resolve()
             if kit.exists() and kit.resolve().is_relative_to(qt_root):
-                shutil.rmtree(kit)
+                remove_tree(kit)
         saved.pop(name)
         from installer_runtime.common.database import _write_json
         _write_json(receipt, saved)
@@ -572,7 +575,8 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             if not self.dry_run:
                 from scripts.platforms.windows.toolchain import initialize_ninja_msvc
                 initialize_ninja_msvc(self.env, self.arch)
-            generator = ['-G', 'Ninja']
+            from scripts.platforms.windows.toolchain import generator as windows_generator
+            generator = windows_generator(self.arch, environment=self.env)
         else:
             generator = ['-G', 'Ninja']
         configuration = build_type or self.configuration
@@ -610,7 +614,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             if clean and self.build.exists():
                 if not self.build.resolve().is_relative_to(ROOT.resolve()):
                     raise ValueError('Clean builds must remain inside this checkout.')
-                shutil.rmtree(self.build)
+                remove_tree(self.build)
         if not self.dry_run:
             self.run([sys.executable, ROOT / 'scripts/common/dependencies/fetchcontent_overrides.py', ROOT / 'libraries', '--prepare-only'])
         rows = sorted(self.context.get('repositories', []), key=lambda r: {'core': 0, 'data_plugin': 1, 'plugin': 2}.get(r.get('Group'), 3))
@@ -623,6 +627,11 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             if not self.dry_run and repo.get('Group') == 'core':
                 from scripts.common.dependencies.core_sources import seed_core_sources
                 seed_core_sources(source, ROOT / 'libraries', ROOT / 'installer_database/source_pins.json')
+                if self.system == 'windows':
+                    # The upstream core target embeds res/icons/AppIcon.ico in
+                    # the application EXE. Apply the profile's OS icon before
+                    # CMake configures its Windows resource compiler.
+                    self.prepare_windows_artwork(core_source=source)
             build_directory = self.build / name
             if name == 'JupyterPlugin' and not self.dry_run:
                 from scripts.common.dependencies.patch_jupyter_runtime import patch
@@ -631,7 +640,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 timestamp_state = self.build / '.source-times-JupyterPlugin.json'
                 begin(overlay, timestamp_state)
                 if overlay.exists():
-                    shutil.rmtree(overlay)
+                    remove_tree(overlay)
                 shutil.copytree(source, overlay, ignore=shutil.ignore_patterns('.git'))
                 patch(overlay, self.system)
                 finish(overlay, timestamp_state)
@@ -676,7 +685,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 backend = Backend(self.context, system='windows', architecture_name=arch)
                 runtime, executable = backend.runtime()
                 stage = backend.build / 'installer-stage'
-                if stage.exists(): shutil.rmtree(stage)
+                if stage.exists(): remove_tree(stage)
                 shutil.copytree(runtime, stage, ignore=shutil.ignore_patterns('include', '*.a', '*.lib', '*.pdb'))
                 backend.customization(stage)
                 staged_executable = stage / executable.name
@@ -691,7 +700,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
         else:
             runtime, executable = self.runtime()
             stage = self.build / 'installer-stage'
-            if stage.exists(): shutil.rmtree(stage)
+            if stage.exists(): remove_tree(stage)
             shutil.copytree(runtime, stage, ignore=shutil.ignore_patterns('include', '*.a', '*.lib', '*.pdb'))
             self.customization(stage)
             executable_name = str(self.project.get('Executable name') or self.project.get('Display name') or self.profile).strip()
