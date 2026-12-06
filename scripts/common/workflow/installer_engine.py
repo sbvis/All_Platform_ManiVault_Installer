@@ -669,8 +669,11 @@ def native_architectures(project: dict[str, Any], requested: str | None = None) 
     if requested:
         if system != "windows":
             raise ValueError("An architecture override is supported only for Windows dependency validation.")
-        if requested not in selected:
-            raise ValueError(f"{field} does not include the requested architecture {requested}.")
+        if requested not in {"x64", "arm64"}:
+            raise ValueError("The Windows architecture override must be x64 or ARM64.")
+        # CI validates optional Windows targets in separate matrix jobs. The
+        # project's selected architectures govern its installer payload, but
+        # must not suppress an explicit dependency-validation target.
         return [requested]
     if system == "linux":
         native = target_architecture(system)

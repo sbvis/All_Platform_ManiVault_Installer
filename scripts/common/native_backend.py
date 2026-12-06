@@ -189,7 +189,8 @@ def native_host_triplet(system: str, architecture_name: str | None = None) -> st
 
 
 class Backend(WindowsPackaging, LinuxPackaging):
-    def __init__(self, context: dict, system: str | None = None, dry_run: bool = False, architecture_name: str | None = None):
+    def __init__(self, context: dict, system: str | None = None, dry_run: bool = False,
+                 architecture_name: str | None = None, allow_unselected_architecture: bool = False):
         self.root = ROOT
         self.context, self.system, self.dry_run = context, system or host(), dry_run
         self.project = context['project']
@@ -200,7 +201,7 @@ class Backend(WindowsPackaging, LinuxPackaging):
         selected_architectures = [value.strip() for value in (self.project.get(architecture_field) or default_architectures).split(';') if value.strip()] if architecture_field else []
         native_arch = target_architecture(self.system)
         self.arch = architecture_name or (selected_architectures[0] if self.system == 'windows' and len(selected_architectures) == 1 else native_arch)
-        if architecture_field and self.arch not in selected_architectures:
+        if architecture_field and self.arch not in selected_architectures and not allow_unselected_architecture:
             raise ValueError(f'Include this computer\'s {native_arch} architecture in {architecture_field} to build on it.')
         if self.system == 'linux' and self.arch != native_arch:
             raise ValueError('Linux targets must be built on a matching native architecture. Use a matching x64 or ARM64 Linux computer.')
@@ -409,10 +410,8 @@ class Backend(WindowsPackaging, LinuxPackaging):
         # Vulkan Loader's optional MSVC ARM64 MASM path fails while emitting
         # asm_offset.asm. Use its upstream-supported C fallback for this target.
         if self.system == 'windows' and self.arch == 'arm64':
-            source = ROOT / 'libraries/native/ports/vulkan-loader'
-            if not (source / 'vcpkg.json').is_file():
-                raise RuntimeError('The tracked Windows ARM64 Vulkan Loader overlay is missing.')
-            shutil.copytree(source, overlays / 'vulkan-loader', dirs_exist_ok=True)
+            from scripts.platforms.windows.patches.prepare_vulkan_loader_overlay import prepare_overlay
+            prepare_overlay(vcpkg / 'ports/vulkan-loader', overlays / 'vulkan-loader')
         # The pinned SPIRV-Tools port disables warnings-as-errors, but its
         # MSVC CMake branch unconditionally adds /WX. Honor the port option.
         if self.system == 'windows' and (vcpkg / 'ports/spirv-tools').is_dir():
@@ -909,7 +908,11 @@ def main():
     parser.add_argument('--clean', action='store_true')
     parser.add_argument('--resolve-only', action='store_true', help='Validate native vcpkg resolution without compiling packages')
     args = parser.parse_args()
-    backend = Backend(json.loads(args.context.read_text()), dry_run=args.dry_run, architecture_name=args.architecture)
+    backend = Backend(
+        json.loads(args.context.read_text()), dry_run=args.dry_run,
+        architecture_name=args.architecture,
+        allow_unselected_architecture=args.action == 'dependencies' and args.architecture is not None,
+    )
     if backend.system == 'macos': raise ValueError('macOS continues to use the established universal backend.')
     if args.action == 'check': return backend.check()
     if args.action == 'dependencies':

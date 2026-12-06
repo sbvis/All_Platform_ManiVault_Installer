@@ -30,11 +30,12 @@ class NativePlatformTests(unittest.TestCase):
             'Display name': 'Example App', 'Build type': 'Release'}, 'repositories': []}
 
     def test_windows_dependency_validation_can_select_one_architecture(self):
-        project = {'Windows architectures': 'x64;arm64'}
         with patch.object(installer_engine, 'host', return_value='windows'):
-            self.assertEqual(installer_engine.native_architectures(project, 'arm64'), ['arm64'])
-            with self.assertRaisesRegex(ValueError, 'does not include the requested architecture'):
-                installer_engine.native_architectures({'Windows architectures': 'x64'}, 'arm64')
+            self.assertEqual(installer_engine.native_architectures({'Windows architectures': 'x64;arm64'}, 'arm64'), ['arm64'])
+            self.assertEqual(installer_engine.native_architectures({'Windows architectures': 'x64'}, 'arm64'), ['arm64'])
+            self.assertEqual(installer_engine.native_architectures({'Windows architectures': 'arm64'}, 'x64'), ['x64'])
+            with self.assertRaisesRegex(ValueError, 'must be x64 or ARM64'):
+                installer_engine.native_architectures({'Windows architectures': 'x64'}, 'x86')
 
     def test_windows_defaults_to_x64_and_keeps_arm64_opt_in(self):
         with patch.object(installer_engine, 'host', return_value='windows'):
@@ -67,6 +68,16 @@ class NativePlatformTests(unittest.TestCase):
         self.assertIn('-DQT_HOST_PATH=' + native.cmake_path(host_kit), options)
         self.assertIn('-DQT_HOST_PATH_CMAKE_DIR=' + native.cmake_path(host_kit / 'lib/cmake'), options)
         self.assertIn('-DQt6CoreTools_DIR=' + native.cmake_path(host_kit / 'lib/cmake/Qt6CoreTools'), options)
+
+    def test_windows_backend_allows_unselected_architecture_for_dependencies_only(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(native, 'ROOT', Path(directory)):
+            context = self.context()
+            context['project']['Windows architectures'] = 'x64'
+            with self.assertRaisesRegex(ValueError, 'Include this computer'):
+                native.Backend(context, system='windows', architecture_name='arm64')
+            backend = native.Backend(context, system='windows', architecture_name='arm64',
+                                     allow_unselected_architecture=True)
+            self.assertEqual(backend.arch, 'arm64')
 
     def test_windows_arm64_deployment_uses_x64_host_tools_and_target_qt_paths(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -254,9 +265,12 @@ class NativePlatformTests(unittest.TestCase):
             root = Path(directory)
             (root / '.manivault-root').touch()
             (root / 'libraries/native/windows-arm64').mkdir(parents=True)
-            overlay_source = root / 'libraries/native/ports/vulkan-loader'
-            overlay_source.mkdir(parents=True)
-            shutil.copytree(ROOT / 'libraries/native/ports/vulkan-loader', overlay_source, dirs_exist_ok=True)
+            vcpkg_port = root / 'vcpkg/ports/vulkan-loader'
+            vcpkg_port.mkdir(parents=True)
+            (vcpkg_port / 'portfile.cmake').write_text(
+                'vcpkg_cmake_configure(\n OPTIONS\n'
+                '   -DBUILD_TESTS:BOOL=OFF\n   ${FEATURE_OPTIONS}\n)\n', encoding='utf-8')
+            (vcpkg_port / 'vcpkg.json').write_text('{"name":"vulkan-loader"}\n', encoding='utf-8')
             with patch.object(native, 'ROOT', root):
                 context = self.context()
                 context['project']['Windows architectures'] = 'x64;arm64'
@@ -272,9 +286,12 @@ class NativePlatformTests(unittest.TestCase):
             root = Path(directory)
             (root / '.manivault-root').touch()
             (root / 'libraries/native/windows-arm64').mkdir(parents=True)
-            overlay_source = root / 'libraries/native/ports/vulkan-loader'
-            overlay_source.mkdir(parents=True)
-            shutil.copytree(ROOT / 'libraries/native/ports/vulkan-loader', overlay_source, dirs_exist_ok=True)
+            vcpkg_port = root / 'vcpkg/ports/vulkan-loader'
+            vcpkg_port.mkdir(parents=True)
+            (vcpkg_port / 'portfile.cmake').write_text(
+                'vcpkg_cmake_configure(\n OPTIONS\n'
+                '   -DBUILD_TESTS:BOOL=OFF\n   ${FEATURE_OPTIONS}\n)\n', encoding='utf-8')
+            (vcpkg_port / 'vcpkg.json').write_text('{"name":"vulkan-loader"}\n', encoding='utf-8')
             helper = root / 'scripts/common/dependencies'
             helper.mkdir(parents=True)
             shutil.copy2(ROOT / 'scripts/common/dependencies/patch_qt6_private_target.py', helper)
