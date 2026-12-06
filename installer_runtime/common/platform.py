@@ -89,7 +89,8 @@ def choose_folder(prompt: str) -> str:
 
 
 def target_architecture(system: str | None = None) -> str:
-    # Native Qt 6.10 builds support Windows ARM64, including Qt WebEngine.
+    # Qt 6.10 Windows ARM64 uses its own native kit; the x64-hosted
+    # cross-compiled kit does not contain the application's Qt WebEngine.
     # Keep one native installer per architecture; Windows executables are not
     # universal binaries like the macOS fat binaries.
     return architecture()

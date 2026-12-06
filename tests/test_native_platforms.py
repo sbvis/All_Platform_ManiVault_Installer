@@ -10,6 +10,7 @@ from unittest.mock import patch, MagicMock
 
 from installer_runtime.common.platform import host, architecture, stop_command, target_architecture
 from scripts.common import native_backend as native
+from scripts.common.dependencies import qt_binary
 from scripts.common.packaging import publish_installer
 from scripts.platforms.windows import toolchain
 from installer_runtime.common import locking
@@ -45,6 +46,50 @@ class NativePlatformTests(unittest.TestCase):
         self.assertEqual(architecture('aarch64'), 'arm64')
         self.assertEqual(target_architecture('windows'), 'x64')
 
+    def test_windows_arm64_uses_the_native_qt_repository_with_webengine(self):
+        self.assertEqual(qt_binary.qt_architecture('windows', 'arm64'), 'win64_msvc2022_arm64')
+        self.assertEqual(qt_binary.qt_install_folder('windows', 'arm64'), 'msvc2022_arm64')
+        with tempfile.TemporaryDirectory() as directory:
+            libraries = Path(directory)
+            python = libraries / '.tools/aqtinstall/Scripts/python.exe'
+            python.parent.mkdir(parents=True)
+            python.touch()
+            commands = []
+
+            def run(command, **kwargs):
+                commands.append(command)
+                if 'install-qt' in command:
+                    kit = qt_binary.kit_path(libraries, 'windows', 'arm64', '6.10.3')
+                    for component in qt_binary.MODULE_CONFIGS.values():
+                        folder = kit / 'lib/cmake' / component
+                        folder.mkdir(parents=True, exist_ok=True)
+                        (folder / (component + 'Config.cmake')).touch()
+                    qt = kit / 'lib/cmake/Qt6'
+                    qt.mkdir(parents=True, exist_ok=True)
+                    (qt / 'Qt6Config.cmake').touch()
+                    (kit / 'bin').mkdir(parents=True, exist_ok=True)
+                    for name in ('assistant.exe', 'designer.exe', 'linguist.exe'):
+                        (kit / 'bin' / name).touch()
+                return type('Result', (), {'returncode': 0, 'stdout': '3.3.0', 'stderr': ''})()
+
+            def check_output(command, **kwargs):
+                if '--modules' in command:
+                    return ' '.join(qt_binary.DEFAULT_MODULES)
+                return ''
+
+            with patch.object(qt_binary.subprocess, 'run', side_effect=run), \
+                 patch.object(qt_binary.subprocess, 'check_output', side_effect=check_output):
+                qt_binary.install_qt(libraries, 'windows', 'arm64', '6.10.3')
+
+            install = next(command for command in commands if 'install-qt' in command)
+            aqt_upgrade = next(command for command in commands if qt_binary.AQT_SOURCE in command)
+            self.assertIn(qt_binary.AQT_SOURCE, aqt_upgrade)
+            self.assertIn('windows_arm64', install)
+            self.assertIn('win64_msvc2022_arm64', install)
+            self.assertIn('qtwebengine', install)
+            self.assertNotIn('win64_msvc2022_arm64_cross_compiled', install)
+            self.assertTrue(qt_binary.kit_is_ready(libraries, 'windows', 'arm64', '6.10.3'))
+
     def test_linux_ci_baseline_matches_the_native_glibc_version(self):
         context = self.context()
         with patch.object(native.shutil, 'which', return_value='/tool'), \
@@ -77,7 +122,7 @@ class NativePlatformTests(unittest.TestCase):
         self.assertNotIn('hdilib-vulkan', ports)
         self.assertNotIn('cups', ports)
         self.assertIn('kompute', ports)
-        self.assertIn('qtwebengine', ports)
+        self.assertFalse(set(ports) & set(native.QT_PORTS))
         self.assertEqual(next(o for o in manifest['overrides'] if o['name'] == 'hdf5')['version'], '1.14.6')
 
     def test_native_custom_git_ports_use_exact_commit_and_fetch_tag(self):
@@ -145,14 +190,21 @@ class NativePlatformTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in root.iterdir()), ['empty', 'release.exe'])
 
     def test_windows_generator_uses_installed_visual_studio_version(self):
-        with patch.object(toolchain, 'vswhere', return_value='vswhere'), patch.object(toolchain.shutil, 'which', return_value=None), patch.object(toolchain.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='[{"installationVersion":"18.0.0"}]')), patch.object(toolchain.subprocess, 'check_output', return_value='Visual Studio 18 2026 = Generates projects'):
-            self.assertEqual(toolchain.generator(), ['-G', 'Visual Studio 18 2026', '-A', 'x64'])
-        with patch.object(toolchain.shutil, 'which', return_value='cl.exe'):
-            self.assertEqual(toolchain.generator(), ['-G', 'Ninja'])
+        with patch.object(toolchain, 'ninja', return_value='C:/Ninja/ninja.exe'):
+            self.assertEqual(toolchain.generator(), ['-G', 'Ninja', '-DCMAKE_MAKE_PROGRAM=C:/Ninja/ninja.exe'])
 
     def test_windows_generator_explains_missing_cpp_workload(self):
-        with patch.object(toolchain, 'vswhere', return_value='vswhere'), patch.object(toolchain.shutil, 'which', return_value=None), patch.object(toolchain.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='[]')):
-            with self.assertRaisesRegex(RuntimeError, r'C\+\+ build tools are missing'): toolchain.generator()
+        with patch.object(toolchain, 'vswhere', return_value='vswhere'), patch.object(
+                toolchain.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')):
+            with self.assertRaisesRegex(RuntimeError, 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64'):
+                toolchain.require_target_compiler('x64')
+
+    def test_windows_arm64_preflight_names_the_missing_visual_studio_component(self):
+        with patch.object(toolchain, 'vswhere', return_value='vswhere'), patch.object(
+                toolchain.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as run:
+            with self.assertRaisesRegex(RuntimeError, 'Microsoft.VisualStudio.Component.VC.Tools.ARM64'):
+                toolchain.require_target_compiler('arm64')
+        self.assertIn('Microsoft.VisualStudio.Component.VC.Tools.ARM64', run.call_args.args[0])
 
     def test_real_lock_is_exclusive_and_released_on_close(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -183,7 +235,8 @@ class NativePlatformTests(unittest.TestCase):
                 self.assertEqual(command[0], 'cpack')
                 target = backend.build / 'package-output/example_v1.2.3_windows_x64.exe'
                 target.write_bytes(b'installer')
-            with patch.object(backend, 'run', side_effect=run), patch('scripts.platforms.windows.toolchain.nsis', return_value='makensis.exe'):
+            artwork = (Path(directory) / 'icon.ico', Path(directory) / 'sidebar.bmp', Path(directory) / 'header.bmp')
+            with patch.object(backend, 'run', side_effect=run), patch.object(backend, 'prepare_windows_artwork', return_value=artwork), patch('scripts.platforms.windows.toolchain.nsis', return_value='makensis.exe'):
                 backend.windows_package(stage, 'Example App.exe')
             self.assertEqual((backend.output / 'example_v1.2.3_windows_x64.exe').read_bytes(), b'installer')
             config = (backend.build / 'CPackConfig.cmake').read_text()
@@ -220,11 +273,11 @@ class NativePlatformTests(unittest.TestCase):
             backend = native.Backend(self.context(), system='linux')
             stage = backend.build / 'stage'; stage.mkdir(parents=True)
             (stage / 'Example App').write_bytes(b'executable')
-            plugins = backend.prefix / 'Qt6/plugins/platforms'; plugins.mkdir(parents=True)
+            plugins = backend.qt_prefix / 'plugins/platforms'; plugins.mkdir(parents=True)
             (plugins / 'libqminimal.so').write_bytes(b'fixture-plugin')
-            resources = backend.prefix / 'tools/Qt6/resources'; resources.mkdir(parents=True)
+            resources = backend.qt_prefix / 'tools/Qt6/resources'; resources.mkdir(parents=True)
             (resources / 'qtwebengine_resources.pak').write_bytes(b'fixture-resources')
-            helper = backend.prefix / 'tools/Qt6/libexec'; helper.mkdir()
+            helper = backend.qt_prefix / 'tools/Qt6/libexec'; helper.mkdir()
             (helper / 'QtWebEngineProcess').write_bytes(b'fixture-helper')
             def run(command, **kwargs):
                 Path(command[-1]).write_bytes(b'fixture-AppImage')
@@ -263,10 +316,11 @@ class NativePlatformTests(unittest.TestCase):
         entries = native.manifest_data(ROOT / 'installer_database/dependencies.json')['dependencies']
         plan = native.native_manifest(entries, 'linux', '6.10.3', 'a' * 40)
         overrides = {item['name']: item['version'] for item in plan['overrides']}
-        self.assertTrue(all(overrides[name] == '6.10.3' for name in native.QT_PORTS))
+        self.assertFalse(set(overrides) & set(native.QT_PORTS))
+        self.assertIn('qtwebengine', qt_binary.DEFAULT_MODULES)
         self.assertEqual(overrides['lz4'], '1.9.4')
         self.assertEqual(overrides['zlib'], '1.3.1')
-        self.assertEqual(overrides['md4c'], '0.5.3')
+        self.assertNotIn('md4c', overrides)  # It is no longer an independently pinned native dependency.
         self.assertNotIn('fmt', overrides)  # Exact fmt release is provided by its custom port.
 
     def test_native_readiness_rechecks_actual_vcpkg_package_records(self):
@@ -280,7 +334,7 @@ class NativePlatformTests(unittest.TestCase):
                 'identity': identity(entry, [entry]), 'library_build_type': 'Release'}}))
             self.assertFalse(native.installed_entry(entry, [entry], Path(directory), 'windows'))
             info = backend.state / 'installed/vcpkg/info'; info.mkdir(parents=True)
-            record = info / ('lz4_' + backend.triplet + '.list'); record.touch()
+            record = info / ('lz4_1.9.4_' + backend.triplet + '.list'); record.touch()
             self.assertTrue(native.installed_entry(entry, [entry], Path(directory), 'windows'))
             record.unlink()
             self.assertFalse(native.installed_entry(entry, [entry], Path(directory), 'windows'))

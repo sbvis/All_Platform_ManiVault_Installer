@@ -26,13 +26,19 @@ MODULE_CONFIGS = {
     'qtwebchannel': 'Qt6WebChannel',
     'qtwebengine': 'Qt6WebEngineCore',
 }
+AQT_VERSION = '3.3.1.dev13'
+# aqtinstall 3.3.0 cannot parse the Qt 6.10 Windows ARM64 WebEngine
+# extension feed. Use the upstream fix from PR #941 until it is released.
+AQT_SOURCE = 'git+https://github.com/miurahr/aqtinstall.git@4a53344c99a2db45c06e62e3c39510dcabc53ca7'
 
 
 def qt_architecture(system: str, architecture: str) -> str:
     if system == 'windows' and architecture == 'x64':
         return 'win64_msvc2022_64'
     if system == 'windows' and architecture == 'arm64':
-        return 'win64_msvc2022_arm64_cross_compiled'
+        # Use Qt's native Windows ARM64 repository. The x64-hosted
+        # cross-compiled kit omits Qt WebEngine, which the application needs.
+        return 'win64_msvc2022_arm64'
     if system == 'linux' and architecture == 'x64':
         return 'linux_gcc_64'
     if system == 'linux' and architecture == 'arm64':
@@ -143,18 +149,24 @@ def install_qt(libraries: Path, system: str, architecture: str, version: str,
     installed = subprocess.run([str(python), '-c',
         "from importlib.metadata import version; print(version('aqtinstall'))"],
         capture_output=True, text=True)
-    if installed.returncode or installed.stdout.strip() != '3.3.0':
+    if installed.returncode or installed.stdout.strip() != AQT_VERSION:
         subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check',
-                        '--retries', '5', '--timeout', '60', 'aqtinstall==3.3.0'], check=True)
+                        '--retries', '5', '--timeout', '60', AQT_SOURCE], check=True)
 
-    target = 'windows' if system == 'windows' else ('linux_arm64' if architecture == 'arm64' else 'linux')
+    if system == 'windows':
+        # Qt publishes the supported ARM64 binaries, including WebEngine,
+        # under the windows_arm64 host. The windows host's cross-compiled
+        # archive is a different and incomplete module set.
+        target = 'windows_arm64' if architecture == 'arm64' else 'windows'
+    else:
+        target = 'linux_arm64' if architecture == 'arm64' else 'linux'
     available_text = subprocess.check_output(
         [str(python), '-m', 'aqt', 'list-qt', target, 'desktop', '--modules', version, arch],
         text=True)
     available = {name for name in re.split(r'\s+', available_text) if re.fullmatch(r'qt[a-zA-Z0-9]+', name)}
     missing = sorted(set(modules) - available - BASE_ARCHIVE_MODULES)
     if missing:
-        raise RuntimeError(f'Qt {version} {arch} does not provide the requested modules: {", ".join(missing)}.')
+        raise RuntimeError(f'Qt {version} {target}/{arch} does not provide the requested modules: {", ".join(missing)}.')
     install_modules = sorted(set(modules) & available)
 
     archives = libraries / '.downloads/qt' / version / arch

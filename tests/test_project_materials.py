@@ -7,6 +7,8 @@ from installer_runtime.common.materials import ProjectMaterials
 from installer_runtime.common.database import load_database, save_database
 import test_management as fixtures
 
+ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / '.manivault-root').is_file())
+
 
 class ProjectMaterialTests(unittest.TestCase):
     def setUp(self):
@@ -22,6 +24,21 @@ class ProjectMaterialTests(unittest.TestCase):
 
     def manager(self,system='macos'):
         return ProjectMaterials(self.root,self.db,self.profile,system)
+
+    def test_every_project_material_template_has_platform_scoped_assets(self):
+        projects = ROOT / 'installer_materials/projects'
+        for project in sorted(path for path in projects.iterdir() if path.is_dir()):
+            with self.subTest(project=project.name):
+                required = {
+                    'macos': ('*.icns', 'dmg-background-*.png', 'folderIcons-*'),
+                    'windows': ('app-icon.png', 'installer-background.png'),
+                    'linux': ('app-icon.png',),
+                }
+                for platform, materials in required.items():
+                    folder = project / platform
+                    self.assertTrue(folder.is_dir(), f'{project.name} is missing {platform}/')
+                    for material in materials:
+                        self.assertTrue(any(folder.glob(material)), f'{project.name} is missing {platform}/{material}')
 
     def test_add_edit_upload_view_and_delete_clear_only_this_projects_role(self):
         with self.manager() as manager:

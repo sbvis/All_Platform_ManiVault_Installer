@@ -263,6 +263,8 @@ class Backend(WindowsPackaging, LinuxPackaging):
         if self.system == 'windows':
             from scripts.platforms.windows.toolchain import generator, nsis
             try:
+                from scripts.platforms.windows.toolchain import require_target_compiler
+                require_target_compiler(self.arch)
                 generator(self.arch, force_visual_studio=self.arch != architecture(), environment=self.env)
                 nsis()
             except RuntimeError as exc:

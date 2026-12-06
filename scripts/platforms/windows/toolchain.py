@@ -36,6 +36,25 @@ def vswhere():
     return found or (str(candidate) if candidate.is_file() else None)
 
 
+def require_target_compiler(architecture='x64'):
+    """Fail early with the exact Visual Studio component needed for a target."""
+    if architecture not in {'x64', 'arm64'}:
+        raise ValueError(f'Unsupported Windows target architecture: {architecture}')
+    tool = vswhere()
+    if not tool:
+        raise RuntimeError('Visual Studio C++ Build Tools are required to build Windows targets.')
+    component = ('Microsoft.VisualStudio.Component.VC.Tools.ARM64' if architecture == 'arm64'
+                 else 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64')
+    result = subprocess.run([tool, '-latest', '-products', '*', '-requires', component,
+        '-property', 'installationPath'], capture_output=True, text=True, check=True)
+    if not result.stdout.strip():
+        raise RuntimeError(
+            f'Visual Studio is missing the {architecture} C++ toolchain. '
+            f'In Visual Studio Installer, modify the installed instance and add {component}.'
+        )
+    return result.stdout.strip()
+
+
 def generator(architecture='x64', force_visual_studio=False, environment=None):
     if architecture not in {'x64', 'arm64'}:
         raise ValueError(f'Unsupported Windows target architecture: {architecture}')
@@ -65,11 +84,7 @@ def initialize_ninja_msvc(environment, architecture='x64'):
     tool = vswhere()
     if not tool:
         raise RuntimeError('Visual Studio C++ Build Tools are required to configure Ninja on Windows.')
-    component = ('Microsoft.VisualStudio.Component.VC.Tools.ARM64' if target_arch == 'arm64'
-                 else 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64')
-    result = subprocess.run([tool, '-latest', '-products', '*', '-requires', component,
-        '-property', 'installationPath'], capture_output=True, text=True, check=True)
-    installation = Path(result.stdout.strip())
+    installation = Path(require_target_compiler(target_arch))
     vcvars = installation / 'VC/Auxiliary/Build/vcvarsall.bat'
     if not vcvars.is_file():
         raise RuntimeError(f'Visual Studio C++ environment script was not found: {vcvars}')
@@ -87,7 +102,15 @@ def initialize_ninja_msvc(environment, architecture='x64'):
     for line in configured.stdout.splitlines():
         separator = line.find('=')
         if separator > 0:
-            environment[line[:separator]] = line[separator + 1:]
+            name = line[:separator]
+            # os.environ is case-insensitive on Windows, but its copy is an
+            # ordinary dict. Normalize keys from `set` so PATH from vcvars
+            # replaces any inherited Path spelling instead of creating a
+            # second, stale entry that subprocess discovery ignores.
+            existing = next((key for key in environment if key.casefold() == name.casefold()), None)
+            if existing is not None:
+                del environment[existing]
+            environment['PATH' if name.casefold() == 'path' else name] = line[separator + 1:]
     if not shutil.which('cl', path=environment.get('PATH')):
         raise RuntimeError('Visual Studio did not provide the requested C++ compiler for Ninja.')
 
