@@ -598,7 +598,8 @@ function progressEstimate(live, lines, elapsed) {
       const current = Number(match[1]), total = Number(match[2]);
       const project = (state.projects || []).find((item) => item["Profile ID"] === live.profile);
       const field = nativeHost.name === "windows" ? "Windows architectures" : "Linux architectures";
-      const targets = nativeHost.name === "linux" ? 1 : String(project?.[field] || "x64;arm64").split(";").filter(Boolean).length;
+      const defaultTargets = nativeHost.name === "windows" ? "x64" : "x64;arm64";
+      const targets = nativeHost.name === "linux" ? 1 : String(project?.[field] || defaultTargets).split(";").filter(Boolean).length;
       const targetProgress = live.targetProgress || {};
       const stageStart = targetProgress.started || live.workflowStageStarted;
       const stageElapsed = stageStart ? Math.max(1, (Date.now() - Date.parse(stageStart)) / 1000) : Number(live.workflowStageElapsedSeconds) || elapsed;
@@ -1033,7 +1034,7 @@ function projectPlatformDetails(project, host = nativeHost) {
   }
   if (host.name === "windows") {
     return {
-      architecture: String(project["Windows architectures"] || "x64;arm64").split(";")
+      architecture: String(project["Windows architectures"] || "x64").split(";")
         .map((value) => ({ x64: "Intel/AMD x64", arm64: "ARM64" })[value.trim()] || value.trim()).join(" + "),
       platform: project["Minimum Windows"] === "10.0.22621" ? "Windows 11 22H2+" : "Windows 10 1809+",
     };
@@ -2844,14 +2845,14 @@ function editProjectSettings() {
       { section: "Windows", platform: "windows", help: "Choose the architectures in one setup EXE and the oldest supported Windows release." },
       {
         platform: "windows",
-        notice: "The Windows setup combines the selected x64 and ARM64 application payloads and chooses the native payload when installed. Windows 10 version 1809 is the broadest supported minimum; 32-bit Windows is not supported by the pinned Qt/WebEngine stack.",
+        notice: "Intel/AMD x64 is the standard default. ARM64 can be enabled when you need it; the setup then chooses the native payload when installed. Windows 10 version 1809 is the broadest supported minimum; 32-bit Windows is not supported by the pinned Qt/WebEngine stack.",
       },
       {
         name: "Windows architectures",
         platform: "windows",
         label: "Windows architecture targets",
         multi: true,
-        value: String(p["Windows architectures"] || "x64;arm64").split(";"),
+        value: String(p["Windows architectures"] || "x64").split(";"),
         options: [["Intel/AMD 64-bit (x64)", "x64"], ["ARM 64-bit (ARM64)", "arm64"]],
       },
       {

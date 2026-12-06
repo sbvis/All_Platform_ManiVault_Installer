@@ -59,3 +59,21 @@ def short_build_paths(state: Path):
     if work.drive.casefold() != state.drive.casefold():
         raise RuntimeError('The short Windows vcpkg work path must remain on the checkout drive.')
     yield ['--x-buildtrees-root=' + str(work), '--x-packages-root=' + str(work / 'p')]
+
+
+def short_fetchcontent_path(root: Path, profile: str, architecture: str, project: str) -> Path:
+    """Return a stable, isolated short root for CMake FetchContent builds."""
+    identity = '|'.join((str(root.resolve()).casefold(), profile, architecture, project))
+    digest = hashlib.sha256(identity.encode('utf-8')).hexdigest()[:12]
+    return Path(root.anchor) / '.mv' / ('f' + digest)
+
+
+def short_cmake_build_path(root: Path, profile: str, architecture: str, project: str) -> Path:
+    """Return a stable CMake binary directory short enough for Windows Ninja."""
+    identity = '|'.join((str(root.resolve()).casefold(), profile, architecture, project))
+    digest = hashlib.sha256(identity.encode('utf-8')).hexdigest()[:12]
+    return Path(root.anchor) / '.mv' / ('c' + digest)
+
+
+def cmake_build_identity(root: Path, profile: str, architecture: str, project: str) -> str:
+    return '|'.join((str(root.resolve()).casefold(), profile, architecture, project))

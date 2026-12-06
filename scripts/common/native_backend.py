@@ -196,7 +196,8 @@ class Backend(WindowsPackaging, LinuxPackaging):
         self.profile = context.get('profile') or self.project.get('Profile ID', 'workspace')
         self.configuration = self.project.get('Build type') or 'Release'
         architecture_field = {'windows': 'Windows architectures', 'linux': 'Linux architectures'}.get(self.system)
-        selected_architectures = [value.strip() for value in (self.project.get(architecture_field) or 'x64;arm64').split(';') if value.strip()] if architecture_field else []
+        default_architectures = 'x64' if self.system == 'windows' else 'x64;arm64'
+        selected_architectures = [value.strip() for value in (self.project.get(architecture_field) or default_architectures).split(';') if value.strip()] if architecture_field else []
         native_arch = target_architecture(self.system)
         self.arch = architecture_name or (selected_architectures[0] if self.system == 'windows' and len(selected_architectures) == 1 else native_arch)
         if architecture_field and self.arch not in selected_architectures:
@@ -405,6 +406,13 @@ class Backend(WindowsPackaging, LinuxPackaging):
         overlays = self.state / 'ports'
         overlays.mkdir(exist_ok=True)
         by_name = {e['name']: e for e in entries}
+        # Vulkan Loader's optional MSVC ARM64 MASM path fails while emitting
+        # asm_offset.asm. Use its upstream-supported C fallback for this target.
+        if self.system == 'windows' and self.arch == 'arm64':
+            source = ROOT / 'libraries/native/ports/vulkan-loader'
+            if not (source / 'vcpkg.json').is_file():
+                raise RuntimeError('The tracked Windows ARM64 Vulkan Loader overlay is missing.')
+            shutil.copytree(source, overlays / 'vulkan-loader', dirs_exist_ok=True)
         # The pinned SPIRV-Tools port disables warnings-as-errors, but its
         # MSVC CMake branch unconditionally adds /WX. Honor the port option.
         if self.system == 'windows' and (vcpkg / 'ports/spirv-tools').is_dir():
@@ -459,13 +467,22 @@ class Backend(WindowsPackaging, LinuxPackaging):
             ref = pinned_source_ref(by_name['qads'])
             qt_cmake_dir = (self.qt_prefix / 'lib/cmake/Qt6').as_posix()
             qt_prefix = self.qt_prefix.as_posix()
+            qt_host_option = ''
+            if self.system == 'windows' and self.arch == 'arm64':
+                from scripts.common.dependencies.qt_binary import kit_path
+                qt_host_prefix = kit_path(ROOT / 'libraries', 'windows', 'x64', self.qt_version)
+                qt_host_cmake = (qt_host_prefix / 'lib/cmake').as_posix()
+                qt_host_core_tools = (qt_host_prefix / 'lib/cmake/Qt6CoreTools').as_posix()
+                qt_host_option = (f' -DQT_HOST_PATH="{qt_host_prefix.as_posix()}"'
+                    f' -DQT_HOST_PATH_CMAKE_DIR="{qt_host_cmake}"'
+                    f' -DQt6CoreTools_DIR="{qt_host_core_tools}"')
             (destination / 'portfile.cmake').write_text(f'''vcpkg_from_git(OUT_SOURCE_PATH SOURCE_PATH
  URL https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git
  REF {commit} FETCH_REF {ref})
 vcpkg_find_acquire_program(PYTHON3)
 vcpkg_execute_required_process(COMMAND "${{PYTHON3}}" "${{CMAKE_CURRENT_LIST_DIR}}/patch_qt6_private_target.py" "${{SOURCE_PATH}}/src/CMakeLists.txt"
  WORKING_DIRECTORY "${{SOURCE_PATH}}" LOGNAME qt-private-compatibility)
-vcpkg_cmake_configure(SOURCE_PATH "${{SOURCE_PATH}}" OPTIONS -DBUILD_EXAMPLES=OFF -DQT_VERSION_MAJOR=6 -DBUILD_STATIC=OFF -DQt6_DIR="{qt_cmake_dir}" -DCMAKE_PREFIX_PATH="{qt_prefix}")
+vcpkg_cmake_configure(SOURCE_PATH "${{SOURCE_PATH}}" OPTIONS -DBUILD_EXAMPLES=OFF -DQT_VERSION_MAJOR=6 -DBUILD_STATIC=OFF -DQt6_DIR="{qt_cmake_dir}" -DCMAKE_PREFIX_PATH="{qt_prefix}"{qt_host_option})
 vcpkg_cmake_install()
 vcpkg_cmake_config_fixup(PACKAGE_NAME qtadvanceddocking-qt6 CONFIG_PATH lib/cmake/qtadvanceddocking-qt6)
 file(REMOVE_RECURSE "${{CURRENT_PACKAGES_DIR}}/debug/include")
@@ -547,7 +564,8 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             _write_json(manifest_file, data)
         print('Uninstalled ' + name + ': installed package files deleted; download and build caches retained.')
 
-    def cmake_options(self, prefix: Path, build_type: str | None = None) -> list:
+    def cmake_options(self, prefix: Path, build_type: str | None = None,
+                      fetchcontent_dir: Path | None = None) -> list:
         vcpkg = ROOT / 'libraries/.tools/vcpkg/scripts/buildsystems/vcpkg.cmake'
         options = [f'-DCMAKE_TOOLCHAIN_FILE={cmake_path(vcpkg)}', '-DVCPKG_MANIFEST_MODE=OFF',
             f'-DVCPKG_INSTALLED_DIR={cmake_path(self.state / "installed")}', f'-DVCPKG_TARGET_TRIPLET={self.triplet}',
@@ -555,6 +573,8 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             f'-DCMAKE_PREFIX_PATH={";".join([*(cmake_path(path) for path in self.system_prefixes.values()), cmake_path(self.prefix), cmake_path(self.hdi), cmake_path(self.install)])}',
             '-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON', '-DMV_WARNINGS_AS_ERRORS=OFF',
             '-DVCPKG_HOST_TRIPLET=' + self.host_triplet]
+        if fetchcontent_dir is not None:
+            options.append('-DFETCHCONTENT_BASE_DIR=' + cmake_path(fetchcontent_dir))
         sdk = os.environ.get('VULKAN_SDK')
         if sdk: options.append('-DVulkan_ROOT=' + cmake_path(sdk))
         if self.system == 'windows':
@@ -562,6 +582,20 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             # Keep all project configurations ABI-compatible with Release-only
             # vcpkg libraries while retaining Debug symbols and optimization settings.
             options.append('-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL')
+            if self.arch == 'arm64':
+                # Qt's native ARM64 kit contains target libraries, but its
+                # bundled moc is an ARM64 executable and cannot run while
+                # configuring from an x64 Windows host. Point Qt's host-tool
+                # packages at the matching x64 kit for every project, not
+                # only ports that happen to build Qt add-ons.
+                from scripts.common.dependencies.qt_binary import kit_path
+                qt_host_prefix = kit_path(ROOT / 'libraries', 'windows', 'x64', self.qt_version)
+                qt_host_cmake = qt_host_prefix / 'lib/cmake'
+                options.extend([
+                    '-DQT_HOST_PATH=' + cmake_path(qt_host_prefix),
+                    '-DQT_HOST_PATH_CMAKE_DIR=' + cmake_path(qt_host_cmake),
+                    '-DQt6CoreTools_DIR=' + cmake_path(qt_host_cmake / 'Qt6CoreTools'),
+                ])
         pins = ROOT / 'installer_database/source_pins.json'
         if pins.is_file():
             for entry in json.loads(pins.read_text())['dependencies']:
@@ -572,17 +606,37 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
         return options
 
     def configure_build(self, source: Path, build: Path, prefix: Path, extra: list | None = None,
-                        build_type: str | None = None):
+                        build_type: str | None = None, clean: bool = False):
         if self.system == 'windows':
             if not self.dry_run:
                 from scripts.platforms.windows.toolchain import initialize_ninja_msvc
                 initialize_ninja_msvc(self.env, self.arch)
             from scripts.platforms.windows.toolchain import generator as windows_generator
             generator = windows_generator(self.arch, environment=self.env)
+            from scripts.platforms.windows.workspace import cmake_build_identity, short_cmake_build_path, short_fetchcontent_path
+            build = short_cmake_build_path(ROOT, self.profile, self.arch, source.name)
+            identity = cmake_build_identity(ROOT, self.profile, self.arch, source.name)
+            fetchcontent_dir = short_fetchcontent_path(ROOT, self.profile, self.arch, source.name)
+            if not self.dry_run:
+                fetchcontent_dir.mkdir(parents=True, exist_ok=True)
+                marker = build / '.manivault-cmake-build'
+                configured = build / '.manivault-cmake-configured'
+                if build.exists():
+                    if not marker.is_file() or marker.read_text(encoding='utf-8').strip() != identity:
+                        raise RuntimeError(f'Refusing to reuse an unmanaged short CMake build directory: {build}')
+                    if clean or not configured.is_file() or configured.read_text(encoding='utf-8').strip() != identity:
+                        remove_tree(build)
+                if not build.exists():
+                    build.mkdir(parents=True, exist_ok=True)
+                    marker.write_text(identity, encoding='utf-8')
         else:
             generator = ['-G', 'Ninja']
+            fetchcontent_dir = None
         configuration = build_type or self.configuration
-        self.run(['cmake', '-S', source, '-B', build, *generator, *self.cmake_options(prefix, configuration), *(extra or [])])
+        self.run(['cmake', '-S', source, '-B', build, *generator,
+                  *self.cmake_options(prefix, configuration, fetchcontent_dir), *(extra or [])])
+        if self.system == 'windows' and not self.dry_run:
+            (build / '.manivault-cmake-configured').write_text(identity, encoding='utf-8')
         build_command = ['cmake', '--build', build, '--config', configuration,
                          '--parallel', self.env['CMAKE_BUILD_PARALLEL_LEVEL']]
         if self.env.get('BUILD_VERBOSE') == '1':
@@ -630,6 +684,8 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 from scripts.common.dependencies.core_sources import seed_core_sources
                 seed_core_sources(source, ROOT / 'libraries', ROOT / 'installer_database/source_pins.json')
                 if self.system == 'windows':
+                    from scripts.platforms.windows.patches.patch_core_windows_header_scope import patch_source
+                    patch_source(source / 'src/lib/util/Miscellaneous.cpp')
                     # The upstream core target embeds res/icons/AppIcon.ico in
                     # the application EXE. Apply the profile's OS icon before
                     # CMake configures its Windows resource compiler.
@@ -659,7 +715,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                  '-DMV_CSCTMD_INSTALL_DIR=' + cmake_path(self.install),
                  '-DManiVault_DIR=' + cmake_path(self.install / 'cmake/mv'),
                  '-DQt6_DIR=' + cmake_path(self.qt_prefix / ('lib/cmake/Qt6' if self.qt_prefix != self.prefix else 'share/Qt6')),
-                 '-DHDILib_DIR=' + cmake_path(self.hdi / 'lib/cmake/HDILib')])
+                 '-DHDILib_DIR=' + cmake_path(self.hdi / 'lib/cmake/HDILib')], clean=clean)
             if self.system == 'windows' and repo.get('Group') == 'core':
                 self.release_runtime_for_plugins()
 
@@ -678,14 +734,14 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
     def package(self):
         if self.dry_run:
             if self.system == 'windows':
-                targets = [value.strip() for value in (self.project.get('Windows architectures') or 'x64;arm64').split(';') if value.strip()]
+                targets = [value.strip() for value in (self.project.get('Windows architectures') or 'x64').split(';') if value.strip()]
                 print(f'Would deploy {", ".join(targets)} and package {self.profile} as one universal Windows setup EXE')
             else:
                 print(f'Would deploy Qt and package {self.profile} as a {self.arch} Linux AppImage')
             return
         self.output.mkdir(parents=True, exist_ok=True)
         if self.system == 'windows':
-            targets = [value.strip() for value in (self.project.get('Windows architectures') or 'x64;arm64').split(';') if value.strip()]
+            targets = [value.strip() for value in (self.project.get('Windows architectures') or 'x64').split(';') if value.strip()]
             payloads = {}
             executable_name = str(self.project.get('Executable name') or self.project.get('Display name') or self.profile).strip()
             # Validate every requested architecture before deploying any of
@@ -704,10 +760,29 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 staged_executable = stage / executable.name
                 renamed_executable = stage / (executable_name + '.exe')
                 rename_staged_executable(staged_executable, renamed_executable)
-                deploy = next(backend.qt_prefix.rglob('windeployqt.exe'), None)
-                if deploy is None: raise RuntimeError(f'Qt deployment tool is missing for {arch}; prepare its dependencies first.')
-                backend.run([deploy, '--debug' if self.configuration == 'Debug' else '--release', '--compiler-runtime', '--dir', stage, renamed_executable])
+                tool_dir = None
+                if arch == 'arm64':
+                    # The ARM64 kit's deployment tools are ARM64 executables,
+                    # which cannot run on the usual x64 Windows build host.
+                    # Run the x64 host tools while resolving target paths from
+                    # the ARM64 Qt kit through qt.conf.
+                    from scripts.platforms.windows.qt_deploy import arm64_deployment_tools
+                    from scripts.common.dependencies.qt_binary import kit_path
+                    host_qt = kit_path(ROOT / 'libraries', 'windows', 'x64', backend.qt_version)
+                    deploy, qtpaths, tool_dir = arm64_deployment_tools(backend.build, backend.qt_prefix, host_qt)
+                    deploy_args = [deploy, '--qtpaths', qtpaths]
+                else:
+                    deploy = next(backend.qt_prefix.rglob('windeployqt.exe'), None)
+                    if deploy is None: raise RuntimeError(f'Qt deployment tool is missing for {arch}; prepare its dependencies first.')
+                    deploy_args = [deploy]
+                try:
+                    backend.run([*deploy_args, '--debug' if self.configuration == 'Debug' else '--release', '--compiler-runtime', '--dir', stage, renamed_executable])
+                finally:
+                    if tool_dir is not None and tool_dir.exists(): remove_tree(tool_dir)
                 backend.runtime_dependencies(stage, renamed_executable.name)
+                if arch == 'arm64':
+                    from scripts.platforms.windows.qt_deploy import finalize_arm64_deployment
+                    finalize_arm64_deployment(stage, backend.qt_prefix, self.configuration == 'Debug')
                 payloads[arch] = (stage, renamed_executable.name)
             self.windows_package(payloads)
         else:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enable Qt6 GuiPrivate discovery and linking on all platforms."""
+"""Enable Qt6 GuiPrivate discovery and linking on Unix platforms."""
 from pathlib import Path
 import sys
 
@@ -11,12 +11,13 @@ old_discovery = """if(UNIX AND NOT APPLE
    AND QT_VERSION_MAJOR STREQUAL "6"
    AND QT_VERSION_MINOR GREATER_EQUAL 9)"""
 
-new_discovery = """if(QT_VERSION_MAJOR STREQUAL "6"
+new_discovery = """if(UNIX
+   AND QT_VERSION_MAJOR STREQUAL "6"
    AND QT_VERSION_MINOR GREATER_EQUAL 9)"""
 
 # Enable the private target link on macOS too.
 old_link = 'if(UNIX AND NOT APPLE AND QT_VERSION_MAJOR STREQUAL "6")'
-new_link = 'if(QT_VERSION_MAJOR STREQUAL "6")'
+new_link = 'if(UNIX AND QT_VERSION_MAJOR STREQUAL "6")'
 
 changes = 0
 

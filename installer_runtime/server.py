@@ -508,7 +508,7 @@ def dependency_catalog() -> dict[str, Any]:
                                 for arch in str(project.get("Architectures") or "arm64;x86_64").split(";") if arch.strip()})
     elif platform == "windows":
         architectures = sorted({arch.strip() for project in projects.values()
-                                for arch in str(project.get("Windows architectures") or "x64;arm64").split(";") if arch.strip()})
+                                for arch in str(project.get("Windows architectures") or "x64").split(";") if arch.strip()})
     else:
         architectures = [target_architecture(platform)]
     from installer_runtime.common.system_install import inspect_system_install, QT_REQUIRED_COMPONENTS
@@ -1510,7 +1510,7 @@ def update_project_settings(values: dict[str, Any]) -> None:
             raise ValueError(f"{name} supports x64, ARM64, or both.")
         values[name] = ";".join(selected)
         return selected
-    selected_architectures("Windows architectures", "x64;arm64")
+    selected_architectures("Windows architectures", "x64")
     selected_architectures("Linux architectures", "x64;arm64")
     if str(values.get("Minimum Windows", "10.0.17763")) not in {"10.0.17763", "10.0.22621"}:
         raise ValueError("Choose Windows 10 version 1809 or Windows 11 version 22H2 as the minimum.")

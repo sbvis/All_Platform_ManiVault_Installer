@@ -3,7 +3,9 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
@@ -11,8 +13,12 @@ from unittest.mock import patch, MagicMock
 from installer_runtime.common.platform import host, architecture, stop_command, target_architecture
 from scripts.common import native_backend as native
 from scripts.common.dependencies import qt_binary
+from scripts.common.workflow import installer_engine
 from scripts.common.packaging import publish_installer
 from scripts.platforms.windows import toolchain
+from scripts.platforms.windows import workspace as windows_workspace
+from scripts.platforms.windows.qt_deploy import arm64_deployment_tools, finalize_arm64_deployment
+from scripts.platforms.windows.patches.patch_core_windows_header_scope import patch_source as patch_core_windows_headers
 from installer_runtime.common import locking
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / '.manivault-root').is_file())
@@ -22,6 +28,101 @@ class NativePlatformTests(unittest.TestCase):
     def context(self):
         return {'profile': 'example', 'project': {'Profile ID': 'example', 'App version': '1.2.3',
             'Display name': 'Example App', 'Build type': 'Release'}, 'repositories': []}
+
+    def test_windows_dependency_validation_can_select_one_architecture(self):
+        project = {'Windows architectures': 'x64;arm64'}
+        with patch.object(installer_engine, 'host', return_value='windows'):
+            self.assertEqual(installer_engine.native_architectures(project, 'arm64'), ['arm64'])
+            with self.assertRaisesRegex(ValueError, 'does not include the requested architecture'):
+                installer_engine.native_architectures({'Windows architectures': 'x64'}, 'arm64')
+
+    def test_windows_defaults_to_x64_and_keeps_arm64_opt_in(self):
+        with patch.object(installer_engine, 'host', return_value='windows'):
+            self.assertEqual(installer_engine.native_architectures({}), ['x64'])
+        projects = json.loads((ROOT / 'installer_database/projects.json').read_text())['records']
+        self.assertTrue(projects)
+        self.assertEqual({project['Windows architectures'] for project in projects}, {'x64'})
+        project_form = (ROOT / 'ui/app.js').read_text(encoding='utf-8')
+        self.assertIn('value: String(p["Windows architectures"] || "x64").split(";")', project_form)
+        self.assertIn('["ARM 64-bit (ARM64)", "arm64"]', project_form)
+
+    def test_windows_fetchcontent_paths_are_short_and_architecture_isolated(self):
+        root = Path('E:/a/long/checkout/path')
+        x64 = windows_workspace.short_fetchcontent_path(root, 'cytosplore-evoviewer', 'x64', 'core')
+        arm64 = windows_workspace.short_fetchcontent_path(root, 'cytosplore-evoviewer', 'arm64', 'core')
+        x64_build = windows_workspace.short_cmake_build_path(root, 'cytosplore-evoviewer', 'x64', 'core')
+        arm64_build = windows_workspace.short_cmake_build_path(root, 'cytosplore-evoviewer', 'arm64', 'core')
+        self.assertLess(len(str(x64)), 24)
+        self.assertLess(len(str(x64_build)), 24)
+        self.assertNotEqual(x64, arm64)
+        self.assertNotEqual(x64_build, arm64_build)
+
+    def test_windows_arm64_projects_use_x64_qt_host_tools(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(native, 'ROOT', Path(directory)):
+            context = self.context()
+            context['project']['Windows architectures'] = 'x64;arm64'
+            backend = native.Backend(context, system='windows', architecture_name='arm64', dry_run=True)
+            options = backend.cmake_options(backend.install)
+        host_kit = Path(directory) / 'libraries/qt/6.10.3/msvc2022_64'
+        self.assertIn('-DQT_HOST_PATH=' + native.cmake_path(host_kit), options)
+        self.assertIn('-DQT_HOST_PATH_CMAKE_DIR=' + native.cmake_path(host_kit / 'lib/cmake'), options)
+        self.assertIn('-DQt6CoreTools_DIR=' + native.cmake_path(host_kit / 'lib/cmake/Qt6CoreTools'), options)
+
+    def test_windows_arm64_deployment_uses_x64_host_tools_and_target_qt_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target_qt = root / 'qt/6.10.3/msvc2022_arm64'
+            host_qt = root / 'qt/6.10.3/msvc2022_64'
+            (host_qt / 'bin').mkdir(parents=True)
+            for name in ('windeployqt.exe', 'qtpaths.exe'):
+                (host_qt / 'bin' / name).touch()
+            deploy, qtpaths, tool_dir = arm64_deployment_tools(root / 'build', target_qt, host_qt)
+            self.assertEqual(deploy, host_qt / 'bin/windeployqt.exe')
+            self.assertIn(f'Prefix={target_qt.as_posix()}', (tool_dir / 'arm64-qt.conf').read_text())
+            config = (tool_dir / 'arm64-qt.conf').read_text()
+            self.assertIn(f'Binaries={(target_qt / "bin").as_posix()}', config)
+            self.assertIn(f'LibraryExecutables={(host_qt / "bin").as_posix()}', config)
+            self.assertIn(f'--qtconf "{tool_dir / "arm64-qt.conf"}" %*', qtpaths.read_text())
+
+    def test_windows_arm64_deployment_restores_target_webengine_process(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target_bin = root / 'qt/bin'
+            stage = root / 'stage'
+            target_bin.mkdir(parents=True)
+            stage.mkdir()
+            process = target_bin / 'QtWebEngineProcess.exe'
+            process.write_bytes(b'ARM64 QtWebEngine process')
+            (stage / process.name).write_bytes(b'x64 host QtWebEngine process')
+            (stage / 'icuuc.dll').write_bytes(b'x64 host ICU')
+            finalize_arm64_deployment(stage, root / 'qt')
+            self.assertEqual((stage / process.name).read_bytes(), process.read_bytes())
+            self.assertFalse((stage / 'icuuc.dll').exists())
+
+    def test_windows_core_patch_keeps_sdk_headers_outside_namespaces(self):
+        source_text = '''#include <exception>\n\nnamespace mv::util\n{\n#ifdef Q_OS_WIN\n\n#include <windows.h>\n#include <psapi.h>\n\n    MemoryStats getMemoryStats()\n    {\n        return {};\n    }\n#endif\n}\n'''
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'Miscellaneous.cpp'
+            source.write_text(source_text, encoding='utf-8')
+            self.assertTrue(patch_core_windows_headers(source))
+            patched = source.read_text(encoding='utf-8')
+            self.assertLess(patched.index('#include <windows.h>'), patched.index('namespace mv::util'))
+            self.assertNotIn('namespace mv::util\n{\n#ifdef Q_OS_WIN\n\n#include <windows.h>', patched)
+            self.assertFalse(patch_core_windows_headers(source))
+
+    def test_emit_does_not_abort_on_legacy_console_encoding(self):
+        class LegacyConsole:
+            encoding = 'cp1252'
+            def __init__(self): self.text = ''
+            def write(self, text):
+                text.encode(self.encoding)
+                self.text += text
+            def flush(self): pass
+
+        console = LegacyConsole()
+        with patch.object(installer_engine.sys, 'stdout', console):
+            installer_engine.emit('🌐 installer status')
+        self.assertIn('? installer status', console.text)
 
     def test_staged_executable_rename_preserves_binary_and_case_changes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -148,6 +249,45 @@ class NativePlatformTests(unittest.TestCase):
             cups_port = (overlay / 'cups/portfile.cmake').read_text()
             self.assertIn('vcpkg_configure_make(SOURCE_PATH "${SOURCE_PATH}" COPY_SOURCE', cups_port)
 
+    def test_windows_arm64_uses_supported_vulkan_loader_c_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.manivault-root').touch()
+            (root / 'libraries/native/windows-arm64').mkdir(parents=True)
+            overlay_source = root / 'libraries/native/ports/vulkan-loader'
+            overlay_source.mkdir(parents=True)
+            shutil.copytree(ROOT / 'libraries/native/ports/vulkan-loader', overlay_source, dirs_exist_ok=True)
+            with patch.object(native, 'ROOT', root):
+                context = self.context()
+                context['project']['Windows architectures'] = 'x64;arm64'
+                backend = native.Backend(context, system='windows', architecture_name='arm64')
+                overlay = backend.prepare_overlays(root / 'vcpkg', [])
+            self.assertIn('-DUSE_MASM:BOOL=OFF', (overlay / 'vulkan-loader/portfile.cmake').read_text())
+            self.assertTrue((overlay / 'vulkan-loader/vcpkg.json').is_file())
+
+    def test_windows_arm64_qt_addons_use_x64_host_tools(self):
+        entries = native.manifest_data(ROOT / 'installer_database/dependencies.json')['dependencies']
+        qads = [entry for entry in entries if entry['name'] == 'qads']
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.manivault-root').touch()
+            (root / 'libraries/native/windows-arm64').mkdir(parents=True)
+            overlay_source = root / 'libraries/native/ports/vulkan-loader'
+            overlay_source.mkdir(parents=True)
+            shutil.copytree(ROOT / 'libraries/native/ports/vulkan-loader', overlay_source, dirs_exist_ok=True)
+            helper = root / 'scripts/common/dependencies'
+            helper.mkdir(parents=True)
+            shutil.copy2(ROOT / 'scripts/common/dependencies/patch_qt6_private_target.py', helper)
+            with patch.object(native, 'ROOT', root):
+                context = self.context()
+                context['project']['Windows architectures'] = 'x64;arm64'
+                backend = native.Backend(context, system='windows', architecture_name='arm64')
+                overlay = backend.prepare_overlays(root / 'vcpkg', qads)
+            portfile = (overlay / 'qt-advanced-docking-system/portfile.cmake').read_text()
+            host_prefix = str(root / 'libraries/qt/6.10.3/msvc2022_64').replace('\\', '/')
+            self.assertIn('-DQT_HOST_PATH="' + host_prefix + '"', portfile)
+            self.assertIn('-DQt6CoreTools_DIR="' + host_prefix + '/lib/cmake/Qt6CoreTools"', portfile)
+
     def test_unknown_dependency_requires_an_explicit_native_mapping(self):
         with self.assertRaisesRegex(ValueError, 'native vcpkg port mapping'):
             native.native_manifest([{'name': 'custom', 'version': '1'}], 'linux', '6.10.3', 'a' * 40)
@@ -205,6 +345,27 @@ class NativePlatformTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Microsoft.VisualStudio.Component.VC.Tools.ARM64'):
                 toolchain.require_target_compiler('arm64')
         self.assertIn('Microsoft.VisualStudio.Component.VC.Tools.ARM64', run.call_args.args[0])
+
+    def test_qt_ads_private_gui_compatibility_patch_stays_unix_only(self):
+        patch_script = ROOT / 'scripts/common/dependencies/patch_qt6_private_target.py'
+        with tempfile.TemporaryDirectory() as directory:
+            cmake = Path(directory) / 'CMakeLists.txt'
+            cmake.write_text(
+                'if(UNIX AND NOT APPLE\n'
+                '   AND QT_VERSION_MAJOR STREQUAL "6"\n'
+                '   AND QT_VERSION_MINOR GREATER_EQUAL 9)\n'
+                '  list(APPEND ads_DEP_LIBS GuiPrivate)\n'
+                'endif()\n'
+                'if(UNIX AND NOT APPLE AND QT_VERSION_MAJOR STREQUAL "6")\n'
+                '  target_link_libraries(ads PRIVATE Qt6::GuiPrivate)\n'
+                'endif()\n', encoding='utf-8')
+            command = [sys.executable, str(patch_script), str(cmake)]
+            subprocess.run(command, check=True, capture_output=True, text=True)
+            patched = cmake.read_text(encoding='utf-8')
+            self.assertIn('if(UNIX\n   AND QT_VERSION_MAJOR', patched)
+            self.assertIn('if(UNIX AND QT_VERSION_MAJOR STREQUAL "6")', patched)
+            self.assertNotIn('if(QT_VERSION_MAJOR STREQUAL "6")', patched)
+            subprocess.run(command, check=True, capture_output=True, text=True)
 
     def test_real_lock_is_exclusive_and_released_on_close(self):
         with tempfile.TemporaryDirectory() as directory:

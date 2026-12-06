@@ -44,7 +44,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-22.04, ubuntu-24.04-arm, macos-15]
+        os: [ubuntu-22.04, ubuntu-24.04-arm, macos-15]
+        include:
+          - os: windows-2022
+            architecture: x64
+          - os: windows-2022
+            architecture: arm64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
     steps:
@@ -82,14 +87,15 @@ jobs:
           path: |
             libraries/native/*/binary-cache
             libraries/.vcpkg/binary-cache
-          key: ${{ runner.os }}-${{ runner.arch }}-native-vcpkg-${{ hashFiles('installer_database/dependencies.json', 'scripts/**') }}
+          key: ${{ runner.os }}-${{ matrix.architecture || runner.arch }}-native-vcpkg-${{ hashFiles('installer_database/dependencies.json', 'scripts/**') }}
           restore-keys: |
+            ${{ runner.os }}-${{ matrix.architecture || runner.arch }}-native-vcpkg-
             ${{ runner.os }}-${{ runner.arch }}-native-vcpkg-
       - name: Compile pinned dependencies on this native host
         if: github.event_name != 'workflow_dispatch'
-        run: python scripts/installer_engine.py dependencies cytosplore-viewer-2026 --dependency-mode if-missing --jobs 2
+        run: python scripts/installer_engine.py dependencies cytosplore-viewer-2026 --dependency-mode if-missing --jobs 2 ${{ matrix.architecture && format('--architecture {0}', matrix.architecture) || '' }}
       - name: Build and package selected project
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && (runner.os != 'Windows' || matrix.architecture == 'x64')
         shell: python
         env:
           PROFILE: ${{ inputs.profile || 'manivault-master' }}
@@ -97,7 +103,7 @@ jobs:
           import os, subprocess, sys
           subprocess.run([sys.executable, 'scripts/installer_engine.py', 'full', os.environ['PROFILE'], '--jobs', '2'], check=True)
       - uses: actions/upload-artifact@v4
-        if: success() && github.event_name == 'workflow_dispatch'
+        if: success() && github.event_name == 'workflow_dispatch' && (runner.os != 'Windows' || matrix.architecture == 'x64')
         with:
           name: candidate-${{ runner.os }}-${{ runner.arch }}
           path: application/*
@@ -106,7 +112,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: logs-${{ runner.os }}-${{ runner.arch }}
+          name: logs-${{ runner.os }}-${{ matrix.architecture || runner.arch }}
           path: |
             installer_database/local/run_output/*
             libraries/.tools/vcpkg/buildtrees/**/*.log

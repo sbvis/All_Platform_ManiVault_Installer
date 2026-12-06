@@ -70,12 +70,25 @@ def system_install_prefixes(entries: list[dict[str, Any]], platform_name: str,
 def emit(*args: Any, **kwargs: Any) -> None:
     """A closed app/terminal output pipe must never kill a running build."""
     output = kwargs.get("file", sys.stdout)
+    values = tuple(display_text(value, ROOT) if isinstance(value, (str, Path)) else value for value in args)
     try:
-        builtins.print(*(display_text(value, ROOT) if isinstance(value, (str, Path)) else value for value in args), **kwargs)
+        try:
+            builtins.print(*values, **kwargs)
+        except UnicodeEncodeError:
+            # Windows consoles can still use legacy code pages even though
+            # run logs are UTF-8. Keep full text in the run log and degrade
+            # only the terminal copy so diagnostics never abort a workflow.
+            encoding = getattr(output, "encoding", None) or "ascii"
+            safe_values = tuple(str(value).encode(encoding, "replace").decode(encoding) for value in values)
+            safe_kwargs = dict(kwargs)
+            for key in ("sep", "end"):
+                if key in safe_kwargs:
+                    safe_kwargs[key] = str(safe_kwargs[key]).encode(encoding, "replace").decode(encoding)
+            builtins.print(*safe_values, **safe_kwargs)
         if LIVE_RUNTIME_LOG_HANDLE is not None and output is sys.stdout:
             sep, end = kwargs.get("sep", " "), kwargs.get("end", "\n")
-            values = [display_text(value, ROOT) if isinstance(value, (str, Path)) else str(value) for value in args]
-            LIVE_RUNTIME_LOG_HANDLE.write(sep.join(values) + end)
+            log_values = [display_text(value, ROOT) if isinstance(value, (str, Path)) else str(value) for value in args]
+            LIVE_RUNTIME_LOG_HANDLE.write(sep.join(log_values) + end)
             LIVE_RUNTIME_LOG_HANDLE.flush()
     except BrokenPipeError:
         if output is sys.stdout:
@@ -421,7 +434,7 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
     env_values.update(version_environment(manifest_entries))
     system_architectures = ([arch.strip() for arch in env_values["ARCHS"].split(";") if arch.strip()]
                             if host() == "macos" else
-                            [arch.strip() for arch in val(project, "Windows architectures", "x64;arm64").split(";") if arch.strip()]
+                            [arch.strip() for arch in val(project, "Windows architectures", "x64").split(";") if arch.strip()]
                             if host() == "windows" else [target_architecture("linux")])
     mapped_system = system_install_prefixes(manifest_entries, host(), system_architectures)
     env_values["MANIVAULT_SYSTEM_PREFIXES"] = json.dumps(mapped_system, separators=(",", ":"))
@@ -644,14 +657,21 @@ def run_logged(command: list[str], *, cwd: Path, env: dict[str, str] | None, log
     return code
 
 
-def native_architectures(project: dict[str, Any]) -> list[str]:
+def native_architectures(project: dict[str, Any], requested: str | None = None) -> list[str]:
     system = host()
     if system == "macos":
         return []
     field = "Windows architectures" if system == "windows" else "Linux architectures"
-    selected = [value.strip() for value in str(project.get(field) or "x64;arm64").split(";") if value.strip()]
+    default_architectures = "x64" if system == "windows" else "x64;arm64"
+    selected = [value.strip() for value in str(project.get(field) or default_architectures).split(";") if value.strip()]
     if not selected or set(selected) - {"x64", "arm64"}:
         raise ValueError(f"{field} must select x64, ARM64, or both.")
+    if requested:
+        if system != "windows":
+            raise ValueError("An architecture override is supported only for Windows dependency validation.")
+        if requested not in selected:
+            raise ValueError(f"{field} does not include the requested architecture {requested}.")
+        return [requested]
     if system == "linux":
         native = target_architecture(system)
         if native not in selected:
@@ -662,7 +682,8 @@ def native_architectures(project: dict[str, Any]) -> list[str]:
 
 
 def install_dependencies(dependency_path: Path, project: dict[str, Any], mode: str,
-                         logs: list[tuple[str, str, str]], stage: str = "dependencies", selected: str = "") -> None:
+                         logs: list[tuple[str, str, str]], stage: str = "dependencies", selected: str = "",
+                         architecture: str | None = None) -> None:
     env = os.environ.copy()
     env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + env.get("PATH", "")
     env["LIBRARIES_ROOT"] = str(ROOT / "libraries")
@@ -683,7 +704,7 @@ def install_dependencies(dependency_path: Path, project: dict[str, Any], mode: s
             run_logged([sys.executable, str(SCRIPTS / "common/dependencies/install_source.py"), str(pin["name"])], cwd=ROOT, env=env, logs=logs, stage="install source")
     if host() != "macos":
         context = dependency_path.parent / "native-dependencies.json"
-        targets = native_architectures(project)
+        targets = native_architectures(project, architecture)
         for index, arch in enumerate(targets):
             target_started = dt.datetime.now(dt.timezone.utc)
             record_target_progress(2, arch, "running", index, len(targets), target_started)
@@ -964,7 +985,11 @@ def main() -> int:
     parser.add_argument("--dependency")
     parser.add_argument("--dependency-kind", choices=("recipe", "pin"))
     parser.add_argument("--dependency-plan", help="Confirmed dependency removal order as JSON")
+    parser.add_argument("--architecture", choices=("x64", "arm64"),
+                        help="Validate one Windows dependency architecture (for parallel CI jobs).")
     args = parser.parse_args()
+    if args.architecture and (args.action != "dependencies" or host() != "windows"):
+        parser.error("--architecture is supported only for Windows dependency validation.")
     args.jobs = args.jobs or automatic_jobs()
     os.environ["BUILD_JOBS"] = str(args.jobs)
     os.environ["CMAKE_BUILD_PARALLEL_LEVEL"] = str(args.jobs)
@@ -1118,7 +1143,7 @@ def main() -> int:
                 emit("Uninstall order: " + " → ".join(removal_names), flush=True)
                 if host() != "macos" and args.dependency_kind == "recipe":
                     from scripts.common.native_backend import Backend
-                    for arch in native_architectures(project):
+                    for arch in native_architectures(project, args.architecture):
                         backend = Backend({"project": project}, architecture_name=arch)
                         for name in removal_names:
                             backend.uninstall(name, dependency_path)
@@ -1177,7 +1202,9 @@ def main() -> int:
             # a plain build reuses local pins and clones only missing checkouts.
             workflow_stage(1, logs, sync_repositories, profile, project, repos, update=action in {"update", "full"}, logs=logs)
         if action == "dependencies":
-            workflow_stage(2, logs, install_dependencies, dependency_path, project, args.dependency_mode or val(project, "Dependency mode", "if-missing"), logs)
+            workflow_stage(2, logs, install_dependencies, dependency_path, project,
+                           args.dependency_mode or val(project, "Dependency mode", "if-missing"), logs,
+                           architecture=args.architecture)
         elif action == "package":
             package_verify_sign(env_file, logs)
         elif action == "sign":
