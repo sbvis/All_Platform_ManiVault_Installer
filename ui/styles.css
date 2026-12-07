@@ -1624,8 +1624,8 @@ body:not([data-view="build"]) .workflow-panel {
 .build-route {
   display: flex;
   gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: stretch;
+  flex-wrap: nowrap;
   padding: 12px 3px 22px;
   color: var(--muted);
   font-size: 11px;
@@ -2544,14 +2544,14 @@ button.build-readiness:hover {
   text-align: left;
   font-size: 11px;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
 .workflow-step small {
   display: block;
   font-size: 9px;
   color: var(--muted);
   margin-top: 2px;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
 .step-number {
   display: grid;
@@ -2800,8 +2800,15 @@ body:is([data-view="activity"], [data-view="dependencies"]) .workspace-toolbar {
     gap: 5px;
   }
   .build-route .workflow-step {
+    flex-direction: column;
+    justify-content: center;
     padding: 9px 6px;
     gap: 5px;
+  }
+  .build-route .workflow-step > span {
+    flex: initial;
+    width: 100%;
+    text-align: center;
   }
   .workflow-step small {
     font-size: 8px;
@@ -2861,6 +2868,7 @@ body:is([data-view="activity"], [data-view="dependencies"]) .workspace-toolbar {
   .build-route {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-rows: minmax(72px, 1fr);
   }
   .build-route .workflow-step {
     flex-direction: column;
