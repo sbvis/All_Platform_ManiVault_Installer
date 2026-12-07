@@ -54,6 +54,29 @@ class NativePlatformTests(unittest.TestCase):
         self.assertIn('value: String(p["Windows architectures"] || "x64").split(";")', project_form)
         self.assertIn('["ARM 64-bit (ARM64)", "arm64"]', project_form)
 
+    def test_project_and_executable_names_match_canonical_product_names(self):
+        expected = {
+            'cytosplore-viewer-2026': 'Cytosplore Viewer 2026',
+            'cytosplore-viewer-master': 'Cytosplore Viewer Master',
+            'cytosplore-patchseq-100': 'Cytosplore Patchseq Viewer',
+            'cytosplore-patchseq-master': 'Cytosplore Patchseq Viewer Master',
+            'cytosplore-viewer-500': 'Cytosplore Viewer 5.0',
+            'manivault-151': 'ManiVault Studio 1.5.1',
+            'manivault-master': 'ManiVault Studio Master',
+            'cytosplore-evoviewer': 'Cytosplore EvoViewer',
+        }
+        projects = json.loads((ROOT / 'installer_database/projects.json').read_text())['records']
+        configured = {project['Profile ID']: project for project in projects}
+        self.assertEqual(set(configured), set(expected))
+        for profile_id, product_name in expected.items():
+            with self.subTest(profile=profile_id):
+                self.assertEqual(configured[profile_id]['Display name'], product_name)
+                self.assertEqual(configured[profile_id]['Executable name'], product_name)
+        selector = (ROOT / 'ui/app.js').read_text(encoding='utf-8')
+        self.assertNotIn('"Viewer 2026"', selector)
+        self.assertNotIn('"Patchseq 1.0"', selector)
+        self.assertIn('const displayName = project["Display name"] || id;', selector)
+
     def test_windows_fetchcontent_paths_are_short_and_architecture_isolated(self):
         root = Path('E:/a/long/checkout/path')
         x64 = windows_workspace.short_fetchcontent_path(root, 'cytosplore-evoviewer', 'x64', 'core')

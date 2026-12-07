@@ -949,18 +949,9 @@ function selectedProfile() {
 }
 function projectOptionLabel(project, duplicateNames) {
   const id = project["Profile ID"];
-  const names = {
-    "cytosplore-viewer-2026": "Viewer 2026",
-    "cytosplore-viewer-master": "Viewer Master",
-    "cytosplore-patchseq-100": "Patchseq 1.0",
-    "cytosplore-patchseq-master": "Patchseq Master",
-    "cytosplore-viewer-500": "Viewer 5.0",
-    "manivault-151": "ManiVault 1.5.1",
-    "manivault-master": "ManiVault Master",
-  };
+  const displayName = project["Display name"] || id;
   return (
-    names[id] ||
-    `${project["Display name"] || id}${duplicateNames.has(project["Display name"]) ? ` · ${project["App version"]}` : ""}`
+    `${displayName}${duplicateNames.has(displayName) ? ` · ${project["App version"]}` : ""}`
   );
 }
 function updatePlanMode() {
