@@ -266,7 +266,7 @@
       "Core ref": "release/cytosplore_evoviewer",
       "Architectures": "x86_64;arm64",
       "Minimum macOS": "13.3",
-      "Windows architectures": "x64",
+      "Windows architectures": "x64;arm64",
       "Minimum Windows": "10.0.17763",
       "Linux architectures": "x64;arm64",
       "Minimum Linux": "ubuntu-22.04",
