@@ -120,7 +120,7 @@ def main() -> None:
             if not binary.is_file() or any(subprocess.run(["lipo", str(binary), "-verify_arch", arch], capture_output=True).returncode for arch in ("x86_64", "arm64")):
                 fail(f"Qt {framework} at {binary} must include x86_64 and arm64 slices")
         vulkan_sdk = Path(os.environ.get("VULKAN_SDK", "")).expanduser()
-        if not (vulkan_sdk / "bin" / "glslc").exists() and not (vulkan_sdk / "lib" / "cmake" / "vulkan").exists():
+        if not (vulkan_sdk / "bin" / "glslc").is_file() or not (vulkan_sdk / "include" / "vulkan" / "vulkan.h").is_file():
             fail(f"Vulkan SDK was not found at {vulkan_sdk}; set VULKAN_SDK in the profile")
     print(f"Profile '{profile}' is valid (app version {version}; {len(data_names)} data plugins; {len(plugin_names)} plugins).")
 

@@ -16,7 +16,10 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ || ! "$EXPECTED_SHA256" =
 fi
 
 validate_sdk() {
-  [[ -x "$SDK_DIR/bin/glslc" && -f "$SDK_DIR/lib/cmake/vulkan/VulkanConfig.cmake" ]]
+  # LunarG's macOS SDK ships the standard macOS/{bin,include,lib} system
+  # tree; it does not ship a VulkanConfig.cmake package. CMake's built-in
+  # FindVulkan module locates this tree from VULKAN_SDK.
+  [[ -x "$SDK_DIR/bin/glslc" && -f "$SDK_DIR/include/vulkan/vulkan.h" ]]
 }
 
 if [[ "${DEPENDENCY_BUILD_MODE:-if-missing}" == "if-missing" ]] && validate_sdk; then
@@ -52,7 +55,7 @@ fi
 "$installer" --root "$SDK_ROOT" --accept-licenses --default-answer --confirm-command \
   install com.lunarg.vulkan.core copy_only=1
 if ! validate_sdk; then
-  echo "Vulkan SDK $VERSION installation completed without the required glslc and CMake package under $SDK_DIR." >&2
+  echo "Vulkan SDK $VERSION installation completed without glslc and Vulkan headers under $SDK_DIR." >&2
   exit 1
 fi
 echo "Vulkan SDK $VERSION is ready at $SDK_DIR"

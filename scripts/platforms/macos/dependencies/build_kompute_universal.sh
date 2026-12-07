@@ -174,7 +174,6 @@ COMMON_FLAGS=(
     -DKOMPUTE_OPT_BUILD_DOCS=OFF
     -DKOMPUTE_OPT_INSTALL=ON
     -DKOMPUTE_OPT_DISABLE_VULKAN_VERSION_CHECK=ON
-    -DVulkan_DIR="$VULKAN_SDK/lib/cmake/vulkan"
 )
 
 #######################################

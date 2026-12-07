@@ -121,9 +121,6 @@ export VULKAN_SDK="${VULKAN_SDK:-$HOME/VulkanSDK/1.4.350.0/macOS}"
 export PATH="$VULKAN_SDK/bin:$PATH"
 export DYLD_LIBRARY_PATH="$VULKAN_SDK/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 
-export Vulkan_DIR="$VULKAN_SDK/lib/cmake/vulkan"
-export CMAKE_PREFIX_PATH="$VULKAN_SDK/lib/cmake:${CMAKE_PREFIX_PATH:-}"
-
 export PKG_CONFIG_PATH="${LIBRARIES_ROOT}/lz4-${LZ4_VERSION:-1.9.4}/build_universal/lib/pkgconfig:${LIBRARIES_ROOT}/flann/build_universal/lib/pkgconfig:${LIBRARIES_ROOT}/qads/build_universal/lib/pkgconfig:${LIBRARIES_ROOT}/hdf5-${HDF5_VERSION:-1.14.6}/install_universal_static/lib/pkgconfig:${LIBRARIES_ROOT}/zlib-${ZLIB_VERSION:-1.3.1}/build_universal/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 export CMAKE_PREFIX_PATH="${LIBRARIES_ROOT}/lz4-${LZ4_VERSION:-1.9.4}/build_universal:${LIBRARIES_ROOT}/qads/build_universal/lib/cmake/qads:${LIBRARIES_ROOT}/hdf5-${HDF5_VERSION:-1.14.6}/install_universal_static/share/cmake/hdf5:${LIBRARIES_ROOT}/zlib-${ZLIB_VERSION:-1.3.1}/build_universal/share/cmake/zlib:${CMAKE_PREFIX_PATH:-}"
 HDILIB_SRC="${LIBRARIES_ROOT}/HDILibLatestVulkan"
@@ -281,7 +278,6 @@ export VCPKG_MANIFEST_MODE=OFF
     -DHDILIB_USE_EXTERNAL_FMT=ON \
     -DCOMPUTE_BACKEND=VULKAN \
     -DHDILIB_USE_VCPKG=OFF \
-    -DVulkan_DIR="$VULKAN_SDK/lib/cmake/vulkan" \
     -Dkompute_DIR="$LIBRARIES_ROOT/kompute/install_universal/lib/cmake/kompute" \
     -DKompute_DIR="$LIBRARIES_ROOT/kompute/install_universal/lib/cmake/kompute" \
     -DHDILIB_ENABLE_VCPKG=OFF \

@@ -506,7 +506,7 @@ def dependency_manifest(rows: list[dict[str, Any]], path: Path, project: dict[st
             version = sdk_version
             artifacts = [value.replace("/1.4.350.0/", f"/{sdk_version}/") for value in artifacts]
         items.append({"enabled": truth(row.get("Enabled")), "name": name, "version": version, "linkage": linkage, "script": script, "artifacts": artifacts, "runtimeArtifacts": runtime_artifacts, "requires": requires, "recipe": recipe, "platforms": platforms})
-    # macOS's HDILib build requires LunarG's compiler and CMake package. Treat
+    # macOS's HDILib build requires LunarG's compiler and SDK tree. Treat
     # it as a normal selected dependency so if-missing/always/skip all retain
     # their usual meaning, while leaving Windows and Linux on their existing
     # vcpkg Vulkan packages.
@@ -878,7 +878,7 @@ def diagnose_project(profile: str, project: dict[str, Any], assets: list[dict[st
     report((qt_dir / "lib/cmake/Qt6/Qt6Config.cmake").is_file(), f"Qt {version} at {qt_dir}", "Set the correct Qt directory in the Projects sheet.")
     sdk_version = val(project, "Vulkan SDK version", "1.4.350.0")
     sdk_dir = absolute(val(project, "Vulkan SDK directory") or os.environ.get("VULKAN_SDK", ""), ROOT / "libraries" / "vulkan" / sdk_version / "macOS")
-    vulkan_ready = (sdk_dir / "bin/glslc").exists() or (sdk_dir / "lib/cmake/vulkan").exists()
+    vulkan_ready = (sdk_dir / "bin/glslc").is_file() and (sdk_dir / "include/vulkan/vulkan.h").is_file()
     report(vulkan_ready, f"Vulkan SDK {sdk_version} at {sdk_dir}", "Install that SDK version or update its directory in the Projects sheet.")
     for key in ("Build root", "Install directory", "DMG staging directory", "DMG output directory"):
         destination = absolute(val(project, key), ROOT / "builds" / profile)

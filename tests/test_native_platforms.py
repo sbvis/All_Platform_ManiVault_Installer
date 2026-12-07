@@ -127,9 +127,22 @@ class NativePlatformTests(unittest.TestCase):
         sdk = next(item for item in items if item['name'] == 'vulkan-sdk')
         self.assertTrue(sdk['enabled'])
         self.assertEqual(sdk['platforms'], ['macos'])
-        self.assertEqual(len(sdk['artifacts']), 2)
+        self.assertEqual(sdk['artifacts'], [
+            'libraries/vulkan/1.4.350.0/macOS/bin/glslc',
+            'libraries/vulkan/1.4.350.0/macOS/include/vulkan/vulkan.h',
+        ])
         self.assertFalse(native.selected_entries([sdk], system='windows'))
         self.assertEqual(native.selected_entries([sdk], system='macos'), [sdk])
+
+    def test_macos_vulkan_consumers_use_cmake_findvulkan_from_sdk_environment(self):
+        consumers = [
+            ROOT / 'scripts/platforms/macos/dependencies/build_hdilibvulkan.sh',
+            ROOT / 'scripts/platforms/macos/dependencies/build_kompute_universal.sh',
+        ]
+        for path in consumers:
+            with self.subTest(script=path.name):
+                self.assertNotIn('Vulkan_DIR', path.read_text())
+                self.assertIn('VULKAN_SDK', path.read_text())
 
     def test_custom_vulkan_sdk_path_remains_authoritative(self):
         rows = json.loads((ROOT / 'installer_database/dependencies.json').read_text())['records']
