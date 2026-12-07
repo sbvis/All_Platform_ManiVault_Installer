@@ -42,7 +42,10 @@ class NativePlatformTests(unittest.TestCase):
             self.assertEqual(installer_engine.native_architectures({}), ['x64'])
         projects = json.loads((ROOT / 'installer_database/projects.json').read_text())['records']
         self.assertTrue(projects)
-        self.assertEqual({project['Windows architectures'] for project in projects}, {'x64'})
+        for project in projects:
+            architectures = set(str(project.get('Windows architectures') or 'x64').split(';'))
+            self.assertIn('x64', architectures)
+            self.assertLessEqual(architectures, {'x64', 'arm64'})
         project_form = (ROOT / 'ui/app.js').read_text(encoding='utf-8')
         self.assertIn('value: String(p["Windows architectures"] || "x64").split(";")', project_form)
         self.assertIn('["ARM 64-bit (ARM64)", "arm64"]', project_form)
@@ -64,7 +67,7 @@ class NativePlatformTests(unittest.TestCase):
             context['project']['Windows architectures'] = 'x64;arm64'
             backend = native.Backend(context, system='windows', architecture_name='arm64', dry_run=True)
             options = backend.cmake_options(backend.install)
-        host_kit = Path(directory) / 'libraries/qt/6.10.3/msvc2022_64'
+        host_kit = Path(directory) / 'libraries/qt-host/6.10.3/msvc2022_64'
         self.assertIn('-DQT_HOST_PATH=' + native.cmake_path(host_kit), options)
         self.assertIn('-DQT_HOST_PATH_CMAKE_DIR=' + native.cmake_path(host_kit / 'lib/cmake'), options)
         self.assertIn('-DQt6CoreTools_DIR=' + native.cmake_path(host_kit / 'lib/cmake/Qt6CoreTools'), options)
@@ -301,7 +304,7 @@ class NativePlatformTests(unittest.TestCase):
                 backend = native.Backend(context, system='windows', architecture_name='arm64')
                 overlay = backend.prepare_overlays(root / 'vcpkg', qads)
             portfile = (overlay / 'qt-advanced-docking-system/portfile.cmake').read_text()
-            host_prefix = str(root / 'libraries/qt/6.10.3/msvc2022_64').replace('\\', '/')
+            host_prefix = str(root / 'libraries/qt-host/6.10.3/msvc2022_64').replace('\\', '/')
             self.assertIn('-DQT_HOST_PATH="' + host_prefix + '"', portfile)
             self.assertIn('-DQt6CoreTools_DIR="' + host_prefix + '/lib/cmake/Qt6CoreTools"', portfile)
 
@@ -317,6 +320,16 @@ class NativePlatformTests(unittest.TestCase):
                 backend.package()
             self.assertFalse(backend.build.exists())
             self.assertFalse(backend.install.exists())
+
+    def test_windows_core_preview_does_not_require_an_installed_core(self):
+        context = self.context()
+        context['repositories'] = [{'Repository': 'core', 'Group': 'core'}]
+        backend = native.Backend(context, system='windows', dry_run=True)
+        with patch.object(backend, 'configure_build') as configure, \
+             patch.object(backend, 'release_runtime_for_plugins') as runtime_patch:
+            backend.build_project()
+        configure.assert_called_once()
+        runtime_patch.assert_not_called()
 
     def test_clean_cannot_remove_a_directory_outside_workspace(self):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside, patch.object(native, 'ROOT', Path(directory)):
@@ -422,7 +435,7 @@ class NativePlatformTests(unittest.TestCase):
             self.assertIn('[==[Example App]==]', config)
             self.assertIn('CPACK_NSIS_MUI_FINISHPAGE_RUN', config)
             self.assertIn('[==[Example App.exe]==]', config)
-            self.assertIn('$DESKTOP\\Example App.lnk', config)
+            self.assertIn('$DESKTOP/Example App.lnk', config)
 
     def test_windows_universal_installer_has_native_shortcuts_and_finish_launcher(self):
         with tempfile.TemporaryDirectory(prefix='Universal Package With Spaces ') as directory, patch.object(native, 'ROOT', Path(directory)):
@@ -447,7 +460,7 @@ class NativePlatformTests(unittest.TestCase):
 
             config = (backend.build / 'CPackConfig.cmake').read_text()
             self.assertIn('[==[LaunchApplication.cmd]==]', config)
-            self.assertIn('$DESKTOP\\Example App.lnk', config)
+            self.assertIn('$DESKTOP/Example App.lnk', config)
             launcher = observed['launcher']
             self.assertIn('PROCESSOR_ARCHITEW6432', launcher)
             self.assertIn('arm64\\Example App.exe', launcher)

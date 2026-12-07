@@ -319,6 +319,11 @@ class Backend(WindowsPackaging, LinuxPackaging):
             return
         if mode == 'skip':
             missing = [e['name'] for e in entries if not installed_entry(e, manifest_data(manifest)['dependencies'], ROOT, self.system, self.arch)]
+            if (self.system == 'windows' and self.arch == 'arm64'
+                    and any(entry['name'] in {'qt', 'qads'} for entry in entries)):
+                from scripts.common.dependencies.qt_binary import qt_host_tools_ready
+                if not qt_host_tools_ready(ROOT / 'libraries', self.qt_version):
+                    missing.append('Qt x64 host tools required for ARM64 dependency builds and packaging')
             if missing: raise RuntimeError('Prepare dependencies first: ' + ', '.join(missing))
             return
         self.check()
@@ -328,6 +333,11 @@ class Backend(WindowsPackaging, LinuxPackaging):
             self.env['Qt6_DIR'] = cmake_path(self.qt_prefix / 'lib/cmake/Qt6')
             self.env['CMAKE_PREFIX_PATH'] = os.pathsep.join([cmake_path(self.qt_prefix), self.env.get('CMAKE_PREFIX_PATH', '')]).rstrip(os.pathsep)
             self.env['PATH'] = os.pathsep.join([str(self.qt_prefix / 'bin'), self.env.get('PATH', '')])
+        if (self.system == 'windows' and self.arch == 'arm64'
+                and any(entry['name'] in {'qt', 'qads'} for entry in entries)):
+            from scripts.common.dependencies.qt_binary import install_qt_host_tools
+            host_qt = install_qt_host_tools(ROOT / 'libraries', self.qt_version)
+            self.env['QT_HOST_PATH'] = cmake_path(host_qt)
         binary = bootstrap(ROOT / 'libraries')
         if self.system == 'windows': binary = binary.with_suffix('.exe')
         shallow = subprocess.check_output(['git', '-C', str(binary.parent), 'rev-parse', '--is-shallow-repository'], text=True).strip()
@@ -468,8 +478,9 @@ class Backend(WindowsPackaging, LinuxPackaging):
             qt_prefix = self.qt_prefix.as_posix()
             qt_host_option = ''
             if self.system == 'windows' and self.arch == 'arm64':
-                from scripts.common.dependencies.qt_binary import kit_path
-                qt_host_prefix = kit_path(ROOT / 'libraries', 'windows', 'x64', self.qt_version)
+                from scripts.common.dependencies.qt_binary import qt_host_tools_path
+                qt_host_prefix = Path(self.env.get('QT_HOST_PATH') or
+                    qt_host_tools_path(ROOT / 'libraries', self.qt_version))
                 qt_host_cmake = (qt_host_prefix / 'lib/cmake').as_posix()
                 qt_host_core_tools = (qt_host_prefix / 'lib/cmake/Qt6CoreTools').as_posix()
                 qt_host_option = (f' -DQT_HOST_PATH="{qt_host_prefix.as_posix()}"'
@@ -587,8 +598,8 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 # configuring from an x64 Windows host. Point Qt's host-tool
                 # packages at the matching x64 kit for every project, not
                 # only ports that happen to build Qt add-ons.
-                from scripts.common.dependencies.qt_binary import kit_path
-                qt_host_prefix = kit_path(ROOT / 'libraries', 'windows', 'x64', self.qt_version)
+                from scripts.common.dependencies.qt_binary import qt_host_tools_path
+                qt_host_prefix = qt_host_tools_path(ROOT / 'libraries', self.qt_version)
                 qt_host_cmake = qt_host_prefix / 'lib/cmake'
                 options.extend([
                     '-DQT_HOST_PATH=' + cmake_path(qt_host_prefix),
@@ -715,7 +726,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                  '-DManiVault_DIR=' + cmake_path(self.install / 'cmake/mv'),
                  '-DQt6_DIR=' + cmake_path(self.qt_prefix / ('lib/cmake/Qt6' if self.qt_prefix != self.prefix else 'share/Qt6')),
                  '-DHDILib_DIR=' + cmake_path(self.hdi / 'lib/cmake/HDILib')], clean=clean)
-            if self.system == 'windows' and repo.get('Group') == 'core':
+            if self.system == 'windows' and repo.get('Group') == 'core' and not self.dry_run:
                 self.release_runtime_for_plugins()
 
     def runtime(self) -> tuple[Path, Path]:
@@ -766,8 +777,8 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                     # Run the x64 host tools while resolving target paths from
                     # the ARM64 Qt kit through qt.conf.
                     from scripts.platforms.windows.qt_deploy import arm64_deployment_tools
-                    from scripts.common.dependencies.qt_binary import kit_path
-                    host_qt = kit_path(ROOT / 'libraries', 'windows', 'x64', backend.qt_version)
+                    from scripts.common.dependencies.qt_binary import qt_host_tools_path
+                    host_qt = qt_host_tools_path(ROOT / 'libraries', backend.qt_version)
                     deploy, qtpaths, tool_dir = arm64_deployment_tools(backend.build, backend.qt_prefix, host_qt)
                     deploy_args = [deploy, '--qtpaths', qtpaths]
                 else:

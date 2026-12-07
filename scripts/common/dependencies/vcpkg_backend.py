@@ -27,6 +27,39 @@ def run(command, **kwargs):
     subprocess.run([str(value) for value in command], check=True, **kwargs)
 
 
+def macos_compiler_environment(environment: dict[str, str]) -> dict[str, str]:
+    """Pin vcpkg/CMake to the active Xcode or Command Line Tools toolchain."""
+    if sys.platform != 'darwin':
+        return environment
+    resolved = environment.copy()
+    commands = {
+        'CC': ['xcrun', '--find', 'clang'],
+        'CXX': ['xcrun', '--find', 'clang++'],
+        'SDKROOT': ['xcrun', '--sdk', 'macosx', '--show-sdk-path'],
+    }
+    for variable, command in commands.items():
+        try:
+            value = subprocess.check_output(command, text=True, stderr=subprocess.STDOUT).strip()
+        except (OSError, subprocess.CalledProcessError) as exc:
+            detail = getattr(exc, 'output', None)
+            detail = detail.decode(errors='replace') if isinstance(detail, bytes) else str(detail or exc)
+            raise RuntimeError(
+                f"Apple's active compiler/SDK could not be resolved with {' '.join(command)}. "
+                'Install or select Xcode Command Line Tools, then run xcode-select --install. '
+                f'Detail: {detail.strip()[-1200:]}'
+            ) from None
+        if not value or (variable != 'SDKROOT' and not Path(value).is_file()) or (variable == 'SDKROOT' and not Path(value).is_dir()):
+            raise RuntimeError(f"Apple's active {variable} is missing or invalid: {value or '(empty)'}. Select a valid Xcode/Command Line Tools installation.")
+        resolved[variable] = value
+    # Managed universal dependency builds own their target flags. Carrying
+    # shell-level arch/sysroot flags into vcpkg's compiler probe can make
+    # CMake reject an otherwise valid active Apple compiler on another Mac.
+    for variable in ('CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS'):
+        resolved.pop(variable, None)
+    print(f"Using Apple Clang ({resolved['CC']}, {resolved['CXX']}) with SDK {resolved['SDKROOT']}", flush=True)
+    return resolved
+
+
 def bootstrap(libraries: Path) -> Path:
     checkout = libraries / '.tools/vcpkg'
     checkout.parent.mkdir(parents=True, exist_ok=True)
@@ -340,6 +373,7 @@ def main() -> int:
     port_jobs, compiler_jobs = vcpkg_parallelism(total_jobs, requested_port_jobs)
     env = dict(os.environ, VCPKG_DISABLE_METRICS='1', VCPKG_MAX_CONCURRENCY=str(port_jobs),
                BUILD_JOBS=str(compiler_jobs), CMAKE_BUILD_PARALLEL_LEVEL=str(compiler_jobs))
+    env = macos_compiler_environment(env)
     env.pop('VCPKG_FEATURE_FLAGS', None)
     if args.force:
         env['MANIVAULT_VCPKG_FORCE'] = '1'
@@ -355,15 +389,19 @@ def main() -> int:
              '--overlay-ports=' + str(overlay), '--overlay-triplets=' + str(triplets),
              '--x-install-root=' + str(installed)], env=env)
     except subprocess.CalledProcessError:
-        # A prerequisite can fail before the requested port starts. Surface its
-        # recipe logs in the interface instead of looking only at the request.
-        errors = list((binary.parent / 'buildtrees').glob('mv-*/universal-build-err.log'))
-        failed_tree = max(errors, key=lambda path: path.stat().st_mtime).parent if errors else binary.parent / 'buildtrees' / ('mv-' + names[0])
-        for name in ['universal-build-out.log', 'universal-build-err.log']:
-            log = failed_tree / name
+        # Surface compiler-probe and recipe logs; without these vcpkg's final
+        # error hides the CMake line that actually explains the platform failure.
+        buildtrees = binary.parent / 'buildtrees'
+        candidates = list((buildtrees / 'detect_compiler').rglob('*.log'))
+        candidates += list((buildtrees / 'detect_compiler').rglob('CMakeConfigureLog.yaml'))
+        candidates += list(buildtrees.glob('mv-*/**/CMakeConfigureLog.yaml'))
+        candidates += list(buildtrees.glob('mv-*/**/config-*-CMakeConfigureLog.yaml.log'))
+        candidates += list(buildtrees.glob('mv-*/universal-build-out.log'))
+        candidates += list(buildtrees.glob('mv-*/universal-build-err.log'))
+        for log in sorted(set(candidates), key=lambda path: path.stat().st_mtime)[-6:]:
             if log.is_file():
                 print('\n' + str(log) + ':', file=sys.stderr)
-                print('\n'.join(log.read_text(errors='replace').splitlines()[-60:]), file=sys.stderr)
+                print('\n'.join(log.read_text(errors='replace').splitlines()[-100:]), file=sys.stderr)
         raise
     publish(installed / triplet, libraries, selected, overlay)
     return 0

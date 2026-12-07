@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 import zipfile
+from threading import Thread
 
 from pathlib import Path
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
@@ -717,15 +718,16 @@ def update_build_dependency(values: dict[str, Any]) -> None:
         raise ValueError(f"Dependency settings contain invalid JSON: {exc}") from exc
     if not all(isinstance(value, list) for value in (artifacts, runtime_files, requires)) or not isinstance(recipe, dict):
         raise ValueError("Dependency outputs and prerequisites must be JSON lists, and the recipe must be a JSON object.")
-    system_prefix = str(values.get("System install prefix", "")).strip()
-    system_enabled = str(values.get("System install enabled", "false")).lower() in {"true", "1", "yes", "on"}
+    existing_system = recipe.get("system") if isinstance(recipe.get("system"), dict) else {}
+    system_prefix = str(values.get("System install prefix", existing_system.get("prefix", ""))).strip()
+    enabled_value = values.get("System install enabled", existing_system.get("enabled", False))
+    system_enabled = str(enabled_value).lower() in {"true", "1", "yes", "on"}
     if any(char in system_prefix for char in "\r\n\0"):
         raise ValueError("System install folder cannot contain a newline.")
     if system_enabled and not system_prefix:
         raise ValueError("Choose a system install folder, or turn off system install preference.")
     components_field_supplied = "System install components" in values
     raw_components = values.get("System install components")
-    existing_system = recipe.get("system") if isinstance(recipe.get("system"), dict) else {}
     if raw_components is None:
         raw_components = existing_system.get("components", [])
     try:
@@ -737,10 +739,13 @@ def update_build_dependency(values: dict[str, Any]) -> None:
     system_components = list(dict.fromkeys(item.strip() for item in system_components if item.strip()))
     if any(not re.fullmatch(r"[A-Za-z0-9_.:+-]{1,120}", item) for item in system_components):
         raise ValueError("System component names may contain letters, numbers, dots, underscores, colons, plus signs, or hyphens.")
-    system_config = {"enabled": system_enabled, "prefix": system_prefix}
-    if components_field_supplied or "components" in existing_system:
-        system_config["components"] = system_components
-    recipe["system"] = system_config
+    system_fields_supplied = any(key in values for key in (
+        "System install enabled", "System install prefix", "System install components"))
+    if system_fields_supplied or existing_system:
+        system_config = {"enabled": system_enabled, "prefix": system_prefix}
+        if components_field_supplied or "components" in existing_system:
+            system_config["components"] = system_components
+        recipe["system"] = system_config
     if name == "qt":
         extra_modules = str(values.get("Qt extra modules", "")).strip().replace(",", " ")
         modules = extra_modules.split()
@@ -1287,7 +1292,7 @@ def start_run(payload: dict[str, Any]) -> None:
             mark_run_interrupted(run_id, f"Could not start the build engine: {exc}", status="failed")
             raise ValueError(f"Could not start the build engine: {exc}") from exc
         APP_STATE.update({"process": process, "run_id": run_id, "output": [], "started": started, "action": action, "profile": profile, "status": "running", "paused": False, "workflowStage": None})
-    threading.Thread(target=run_engine, args=(payload,), daemon=True).start()
+    Thread(target=run_engine, args=(payload,), daemon=True).start()
 
 
 def append_sheet_row(sheet: str, headers: list[str], values: dict[str, Any]) -> None:

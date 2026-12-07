@@ -106,8 +106,71 @@ def kit_is_ready(libraries: Path, system: str, architecture: str, version: str,
         return False
 
 
+def qt_host_tools_ready(libraries: Path, version: str) -> bool:
+    """Check x64 Qt build and deployment tools required for Windows ARM64."""
+    kit = qt_host_tools_path(libraries, version)
+    required = [kit / 'lib/cmake/Qt6/Qt6Config.cmake',
+                kit / 'lib/cmake/Qt6CoreTools/Qt6CoreToolsConfig.cmake']
+    required.extend(kit / 'bin' / (tool + '.exe')
+                    for tool in ('moc', 'rcc', 'uic', 'windeployqt', 'qtpaths'))
+    return all(path.is_file() for path in required)
+
+
+def qt_host_tools_path(libraries: Path, version: str) -> Path:
+    """Keep host executables separate from a user's x64 target Qt kit."""
+    return libraries / 'qt-host' / version / qt_install_folder('windows', 'x64')
+
+
 def _python(venv: Path) -> Path:
     return venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+
+
+def _aqt_python(libraries: Path) -> Path:
+    tools = libraries / '.tools'
+    venv = tools / 'aqtinstall'
+    python = _python(venv)
+    if not python.is_file():
+        venv.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, '-m', 'venv', str(venv)], check=True)
+    installed = subprocess.run([str(python), '-c',
+        "from importlib.metadata import version; print(version('aqtinstall'))"],
+        capture_output=True, text=True)
+    if installed.returncode or installed.stdout.strip() != AQT_VERSION:
+        subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check',
+                        '--retries', '5', '--timeout', '60', AQT_SOURCE], check=True)
+    return python
+
+
+def install_qt_host_tools(libraries: Path, version: str) -> Path:
+    """Install a minimal, separate x64 Qt kit for ARM64 host-side tools."""
+    kit = qt_host_tools_path(libraries, version)
+    if qt_host_tools_ready(libraries, version):
+        print(f'Qt {version} x64 host tools are already ready at {kit}', flush=True)
+        return kit
+
+    output_root = libraries / 'qt-host'
+    resolved_root = output_root.resolve()
+    if not resolved_root.is_relative_to(libraries.resolve()):
+        raise RuntimeError(f'Refusing to install Qt host tools outside {libraries}.')
+    if kit.exists() or kit.is_symlink():
+        resolved_kit = kit.resolve()
+        if not resolved_kit.is_relative_to(resolved_root):
+            raise RuntimeError(f'Refusing to install Qt host tools outside {output_root}.')
+    archives = libraries / '.downloads/qt' / version / qt_architecture('windows', 'x64')
+    archives.mkdir(parents=True, exist_ok=True)
+    python = _aqt_python(libraries)
+    command = [str(python), '-m', 'aqt', 'install-qt', 'windows', 'desktop', version,
+               qt_architecture('windows', 'x64'), '--outputdir', str(output_root),
+               '--archive-dest', str(archives), '--keep', '--archives', 'qtbase']
+    # Keep the host kit to Qt's base archive: it provides Qt6CoreTools,
+    # windeployqt, qtpaths, moc, rcc, and uic without add-on modules. Keeping
+    # it in qt-host prevents a forced ARM64 rebuild from replacing the x64
+    # target kit with this smaller tool-only installation.
+    subprocess.run(command, check=True)
+    if not qt_host_tools_ready(libraries, version):
+        raise RuntimeError(f'Qt {version} x64 host-tools installation is missing Qt6CoreTools, moc, rcc, uic, windeployqt, or qtpaths.')
+    print(f'Qt {version} x64 host tools are ready at {kit}', flush=True)
+    return kit
 
 
 def install_qt(libraries: Path, system: str, architecture: str, version: str,
@@ -140,18 +203,7 @@ def install_qt(libraries: Path, system: str, architecture: str, version: str,
         shutil.rmtree(resolved_kit)
     kit.parent.mkdir(parents=True, exist_ok=True)
 
-    tools = libraries / '.tools'
-    venv = tools / 'aqtinstall'
-    python = _python(venv)
-    if not python.is_file():
-        venv.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run([sys.executable, '-m', 'venv', str(venv)], check=True)
-    installed = subprocess.run([str(python), '-c',
-        "from importlib.metadata import version; print(version('aqtinstall'))"],
-        capture_output=True, text=True)
-    if installed.returncode or installed.stdout.strip() != AQT_VERSION:
-        subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check',
-                        '--retries', '5', '--timeout', '60', AQT_SOURCE], check=True)
+    python = _aqt_python(libraries)
 
     if system == 'windows':
         # Qt publishes the supported ARM64 binaries, including WebEngine,

@@ -1,7 +1,9 @@
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -38,9 +40,12 @@ class WorkflowEventsTests(unittest.TestCase):
             if kwargs.get('stage') == 'dependency prerequisites':
                 self.assertTrue(Path(command[1]).is_file())
                 raise RuntimeError('preflight checked')
-        with patch.object(engine, 'host', return_value='macos'), patch.object(engine, 'run_logged', side_effect=run):
-            with self.assertRaisesRegex(RuntimeError, 'preflight checked'):
-                engine.install_dependencies(Path('manifest.json'), {}, 'if-missing', [])
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / 'manifest.json'
+            manifest.write_text(json.dumps({'dependencies': []}))
+            with patch.object(engine, 'host', return_value='macos'), patch.object(engine, 'run_logged', side_effect=run):
+                with self.assertRaisesRegex(RuntimeError, 'preflight checked'):
+                    engine.install_dependencies(manifest, {}, 'if-missing', [])
         self.assertEqual(Path(calls[0][1]).parent.name, 'dependencies')
 
     def test_individual_library_does_not_unconditionally_provision_qt(self):

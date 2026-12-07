@@ -6,17 +6,88 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
 spec = importlib.util.spec_from_file_location('vcpkg_backend_test', ROOT / 'scripts/common/dependencies/vcpkg_backend.py')
 backend = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backend)
+qt_spec = importlib.util.spec_from_file_location('qt_binary_test', ROOT / 'scripts/common/dependencies/qt_binary.py')
+qt_backend = importlib.util.module_from_spec(qt_spec)
+qt_spec.loader.exec_module(qt_backend)
 native_spec = importlib.util.spec_from_file_location('native_backend_test', ROOT / 'scripts/common/native_backend.py')
 native_backend = importlib.util.module_from_spec(native_spec)
 native_spec.loader.exec_module(native_backend)
 
 
 class VcpkgBackendTests(unittest.TestCase):
+    def test_macos_vcpkg_pins_the_active_apple_compiler_and_clears_foreign_flags(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            compiler = root / 'clang'; compiler.touch()
+            compilerxx = root / 'clang++'; compilerxx.touch()
+            sdk = root / 'MacOSX.sdk'; sdk.mkdir()
+            environment = {'CC': 'brew-clang', 'CXX': 'brew-clang++',
+                           'CFLAGS': '-arch x86_64', 'CXXFLAGS': '-arch x86_64',
+                           'CPPFLAGS': '-isysroot /stale/sdk', 'LDFLAGS': '-L/stale',
+                           'KEEP_ME': 'preserved'}
+            with patch.object(backend.sys, 'platform', 'darwin'), \
+                 patch.object(backend.subprocess, 'check_output', side_effect=[
+                     str(compiler), str(compilerxx), str(sdk)]):
+                result = backend.macos_compiler_environment(environment)
+            self.assertEqual(result['CC'], str(compiler))
+            self.assertEqual(result['CXX'], str(compilerxx))
+            self.assertEqual(result['SDKROOT'], str(sdk))
+            self.assertEqual(result['KEEP_ME'], 'preserved')
+            for variable in ('CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS'):
+                self.assertNotIn(variable, result)
+
+    def test_macos_vcpkg_rejects_an_unusable_active_compiler(self):
+        with patch.object(backend.sys, 'platform', 'darwin'), \
+             patch.object(backend.subprocess, 'check_output', side_effect=FileNotFoundError('xcrun')):
+            with self.assertRaisesRegex(RuntimeError, 'Install or select Xcode Command Line Tools'):
+                backend.macos_compiler_environment({})
+
+    def test_arm64_qt_host_tools_use_the_small_pinned_x64_base_kit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            libraries = Path(directory)
+            target_kit = qt_backend.kit_path(libraries, 'windows', 'x64', '6.10.3')
+            target_kit.mkdir(parents=True)
+            target_marker = target_kit / 'full-target-kit.marker'
+            target_marker.write_text('preserve the complete x64 target kit')
+            python = libraries / '.tools/aqtinstall/Scripts/python.exe'
+            python.parent.mkdir(parents=True)
+            python.touch()
+            commands = []
+
+            def run(command, **kwargs):
+                commands.append(command)
+                if '-c' in command:
+                    return subprocess.CompletedProcess(command, 0, qt_backend.AQT_VERSION, '')
+                kit = qt_backend.qt_host_tools_path(libraries, '6.10.3')
+                (kit / 'lib/cmake/Qt6').mkdir(parents=True)
+                (kit / 'lib/cmake/Qt6/Qt6Config.cmake').touch()
+                core_tools = kit / 'lib/cmake/Qt6CoreTools'
+                core_tools.mkdir(parents=True)
+                (core_tools / 'Qt6CoreToolsConfig.cmake').touch()
+                (kit / 'bin').mkdir(parents=True)
+                for tool in ('moc', 'rcc', 'uic', 'windeployqt', 'qtpaths'):
+                    (kit / 'bin' / (tool + '.exe')).touch()
+                return subprocess.CompletedProcess(command, 0, '', '')
+
+            with patch.object(qt_backend.subprocess, 'run', side_effect=run):
+                kit = qt_backend.install_qt_host_tools(libraries, '6.10.3')
+                again = qt_backend.install_qt_host_tools(libraries, '6.10.3')
+
+            self.assertEqual(kit, again)
+            self.assertTrue(qt_backend.qt_host_tools_ready(libraries, '6.10.3'))
+            install = next(command for command in commands if 'install-qt' in command)
+            self.assertIn('win64_msvc2022_64', install)
+            self.assertEqual(install[install.index('--archives') + 1], 'qtbase')
+            self.assertNotIn('--modules', install)
+            self.assertNotIn('qtwebengine', install)
+            self.assertEqual(target_marker.read_text(), 'preserve the complete x64 target kit')
+
     def test_windows_spirv_tools_overlay_runs_compatibility_script(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -32,6 +103,7 @@ class VcpkgBackendTests(unittest.TestCase):
             builder.state = root / 'state'
             builder.state.mkdir()
             builder.system = 'windows'
+            builder.arch = 'x64'
 
             overlay = builder.prepare_overlays(vcpkg, [])
             overlay_port = overlay / 'spirv-tools'
@@ -87,7 +159,7 @@ elseif(MSVC)
                 self.assertTrue(all('mv-' + name in manifest['dependencies'] for name in entry['requires']))
             self.assertIn('mv-qt', json.loads((overlay / 'mv-qads/vcpkg.json').read_text())['dependencies'])
             plan = json.loads((overlay / 'mv-qt/recipe/plan.json').read_text())
-            self.assertEqual(plan['outputs'], ['qt/6.10.3/macos'])
+            self.assertEqual([Path(value).as_posix() for value in plan['outputs']], ['qt/6.10.3/macos'])
             contents = (overlay / 'mv-lz4/portfile.cmake').read_text()
             self.assertNotIn(str(ROOT), contents)
 
@@ -121,7 +193,8 @@ elseif(MSVC)
         entries = [{'name': 'leaf', 'requires': ['middle']},
                    {'name': 'middle', 'requires': ['base']}, {'name': 'base', 'requires': []}]
         self.assertEqual(backend.dependency_order('leaf', entries), ['base', 'middle', 'leaf'])
-        self.assertEqual(backend.dependency_order('qads', [{'name': 'qads', 'requires': []}]), ['qt', 'qads'])
+        self.assertEqual(backend.dependency_order('qads', [
+            {'name': 'qt', 'requires': []}, {'name': 'qads', 'requires': ['qt']}]), ['qt', 'qads'])
 
     def test_missing_prerequisites_and_cycles_are_explicit(self):
         with self.assertRaisesRegex(ValueError, 'Unknown prerequisite: absent'):

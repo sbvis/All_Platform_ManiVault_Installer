@@ -126,7 +126,7 @@ class LifecycleTests(unittest.TestCase):
         state = {'process': None, 'run_id': '', 'lock': threading.RLock()}
         process = MagicMock()
         process.poll.return_value = None
-        with patch.object(app, 'APP_STATE', state), patch.object(app.subprocess, 'Popen', return_value=process) as spawn, patch.object(app.threading, 'Thread'), patch.object(app, 'external_live_run', return_value=None):
+        with patch.object(app, 'APP_STATE', state), patch.object(app.subprocess, 'Popen', return_value=process) as spawn, patch.object(app, 'Thread'), patch.object(app, 'external_live_run', return_value=None):
             app.start_run({'action': 'install-dependency', 'profile': 'not-a-project', 'name': 'test-library', 'kind': 'recipe', 'jobs': 1})
             command = spawn.call_args.args[0]
             self.assertEqual(command[3], 'workspace')
