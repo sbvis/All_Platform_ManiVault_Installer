@@ -42,7 +42,9 @@ def load_manifest(manifest_path: Path) -> list[dict[str, object]]:
         if (not isinstance(item.get("script"), str) or not isinstance(item.get("artifacts"), list)
                 or not all(isinstance(value, str) and value for value in item["artifacts"])
                 or not isinstance(item.get("requires", []), list)
-                or not all(isinstance(value, str) and value for value in item.get("requires", []))):
+                or not all(isinstance(value, str) and value for value in item.get("requires", []))
+                or not isinstance(item.get("platforms", []), list)
+                or not all(value in {"macos", "windows", "linux"} for value in item.get("platforms", []))):
             raise ValueError(f"Dependency {item.get('name')!r} needs a script and artifact list")
         if not isinstance(item.get("version"), str) or not item["version"].strip():
             raise ValueError(f"Dependency {item['name']} needs a pinned version or commit")
@@ -51,8 +53,10 @@ def load_manifest(manifest_path: Path) -> list[dict[str, object]]:
         script = item["script"]
         if script.upper() != "GENERIC" and (Path(script).name != script or not script.endswith(".sh")):
             raise ValueError(f"Dependency {item['name']} has an invalid build script path")
-        if item.get("linkage") not in {"static", "shared", "both", "header-only"}:
-            raise ValueError(f"Dependency {item['name']} needs Linkage: static, shared, both, or header-only")
+        if item.get("linkage") not in {"static", "shared", "both", "header-only", "tool"}:
+            raise ValueError(f"Dependency {item['name']} needs Linkage: static, shared, both, header-only, or tool")
+        if item["linkage"] == "tool" and item["script"].upper() == "GENERIC":
+            raise ValueError(f"Dependency {item['name']} uses tool linkage and needs a dedicated setup script")
         runtime_artifacts = item.get("runtimeArtifacts", [])
         if not isinstance(runtime_artifacts, list) or not all(isinstance(value, str) and value for value in runtime_artifacts):
             raise ValueError(f"Dependency {item['name']} runtimeArtifacts must be a list of paths")
@@ -173,7 +177,13 @@ def main() -> int:
         for item in items:
             item["_identity"] = identity(item, items)
         requested = args.dependencies or os.environ.get("DEPENDENCIES", "").strip()
-        selected = requested.replace(",", " ").split() if requested else [str(item["name"]) for item in items if item.get("enabled", True)]
+        supported = {str(item["name"]) for item in items
+                     if not item.get("platforms") or host() in item["platforms"]}
+        selected = requested.replace(",", " ").split() if requested else [
+            str(item["name"]) for item in items if item.get("enabled", True) and str(item["name"]) in supported]
+        selected = [name for name in selected if name in supported]
+        if host() == "macos" and "hdilib-vulkan" in selected and "vulkan-sdk" in supported:
+            selected = ["vulkan-sdk", *[name for name in selected if name != "vulkan-sdk"]]
         ordered = ordered_closure(selected, by_name)
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         print(f"Dependency configuration error: {exc}", file=sys.stderr)
@@ -278,7 +288,7 @@ def main() -> int:
             # tree. They are not published under LIBRARIES_ROOT until the
             # batch completes, so only direct/legacy builds should check the
             # shared artifact paths here.
-            uses_vcpkg = name != "hdilib-vulkan" and os.environ.get("MANIVAULT_VCPKG_RECIPE") != "1"
+            uses_vcpkg = name not in {"hdilib-vulkan", "vulkan-sdk"} and os.environ.get("MANIVAULT_VCPKG_RECIPE") != "1"
             if not args.dry_run and not uses_vcpkg:
                 for requirement in item.get("requires", []):
                     dependency = by_name[str(requirement)]
@@ -289,7 +299,7 @@ def main() -> int:
             if args.dry_run:
                 continue
             command = [sys.executable, str(script), "--name", name, "--version", version, "--linkage", str(item["linkage"]), "--recipe", json.dumps(item.get("recipe", {}))] if generic_recipe else ["bash", str(script)]
-            if name != "hdilib-vulkan" and os.environ.get("MANIVAULT_VCPKG_RECIPE") != "1":
+            if name not in {"hdilib-vulkan", "vulkan-sdk"} and os.environ.get("MANIVAULT_VCPKG_RECIPE") != "1":
                 command = [sys.executable, str(SCRIPT_DIR / "vcpkg_backend.py"),
                            "--name", name, "--manifest", str(args.manifest),
                            *(["--force"] if args.mode == "always" else [])]

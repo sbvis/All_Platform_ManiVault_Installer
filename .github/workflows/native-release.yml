@@ -63,19 +63,6 @@ jobs:
       - name: macOS prerequisites
         if: runner.os == 'macOS'
         run: brew install cmake ninja pkg-config
-      - name: Pinned macOS Vulkan SDK
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=1.4.350.0
-          archive="$RUNNER_TEMP/vulkansdk-macos-$version.zip"
-          curl --fail --location --retry 5 "https://sdk.lunarg.com/sdk/download/$version/mac/vulkansdk-macos-$version.zip" --output "$archive"
-          echo '7acc181b8fd9b4781bf51ed086222ec95d22004b85b3d0a6683a7e48ca5a1679  '"$archive" | shasum -a 256 --check
-          ditto -x -k "$archive" "$RUNNER_TEMP"
-          installer="$RUNNER_TEMP/vulkansdk-macos-$version.app/Contents/MacOS/vulkansdk-macOS-$version"
-          sudo "$installer" --root "$HOME/VulkanSDK/$version" --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.core
-          echo "VULKAN_SDK=$HOME/VulkanSDK/$version/macOS" >> "$GITHUB_ENV"
       - name: Linux prerequisites
         if: runner.os == 'Linux'
         run: |
@@ -87,6 +74,7 @@ jobs:
           path: |
             libraries/qt
             libraries/qt-host
+            libraries/vulkan
             libraries/native/*/binary-cache
             libraries/.vcpkg/binary-cache
           key: ${{ runner.os }}-${{ matrix.architecture || runner.arch }}-native-vcpkg-${{ hashFiles('installer_database/dependencies.json', 'installer_database/project_dependencies.json', 'installer_database/projects.json', 'installer_database/source_pins.json', 'scripts/**') }}

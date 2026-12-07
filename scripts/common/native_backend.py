@@ -100,7 +100,9 @@ def installed_ports(installed: Path, triplet: str, ports: list[str]) -> list[str
     return result
 
 
-def selected_entries(entries: list[dict], selected: str = '') -> list[dict]:
+def selected_entries(entries: list[dict], selected: str = '', system: str | None = None) -> list[dict]:
+    platform = system or host()
+    entries = [entry for entry in entries if not entry.get('platforms') or platform in entry['platforms']]
     names = selected.replace(',', ' ').split() if selected else [e['name'] for e in entries if e.get('enabled', True)]
     ordered = []
     by_name = {entry['name']: entry for entry in entries}
@@ -131,6 +133,7 @@ def pinned_source_ref(entry: dict) -> str:
 
 def native_manifest(entries: list[dict], system: str, qt_version: str, baseline: str,
                     architecture_name: str | None = None) -> dict:
+    entries = [entry for entry in entries if not entry.get('platforms') or system in entry['platforms']]
     target_arch = architecture_name or target_architecture(system)
     system_installs = {entry['name']: inspect_system_install(entry, system, [target_arch])
                        for entry in entries if (entry.get('recipe') or {}).get('system', {}).get('enabled')}
@@ -293,7 +296,7 @@ class Backend(WindowsPackaging, LinuxPackaging):
         return 0
 
     def entries(self, manifest: Path, selected: str = ''):
-        return selected_entries(manifest_data(manifest)['dependencies'], selected)
+        return selected_entries(manifest_data(manifest)['dependencies'], selected, self.system)
 
     @dependency_operation
     def dependencies(self, manifest: Path, mode: str, selected: str = '', resolve_only: bool = False):
@@ -303,7 +306,7 @@ class Backend(WindowsPackaging, LinuxPackaging):
         previous = json.loads(requested_file.read_text()) if requested_file.exists() else []
         available = {entry['name'] for entry in all_entries}
         requested = sorted(({e['name'] for e in self.entries(manifest, selected)} | set(previous)) & available)
-        entries = selected_entries(all_entries, ' '.join(requested))
+        entries = selected_entries(all_entries, ' '.join(requested), self.system)
         qt = next((entry for entry in entries if entry['name'] == 'qt'), None)
         if qt:
             self.qt_version = str(qt['version'])
@@ -721,8 +724,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 finish(overlay, timestamp_state)
                 source = overlay
                 build_directory = self.build / (name + '-overlay')
-            self.configure_build(source, build_directory, self.install,
-                ['-DMV_INSTALL_DIR=' + cmake_path(self.install),
+            plugin_options = ['-DMV_INSTALL_DIR=' + cmake_path(self.install),
                  # Data plugins link their import libraries from the ManiVault
                  # install tree before find_package(ManiVault) runs. Set these
                  # roots at configure time so clean Windows builds do not form
@@ -732,7 +734,24 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                  '-DMV_CSCTMD_INSTALL_DIR=' + cmake_path(self.install),
                  '-DManiVault_DIR=' + cmake_path(self.install / 'cmake/mv'),
                  '-DQt6_DIR=' + cmake_path(self.qt_prefix / ('lib/cmake/Qt6' if self.qt_prefix != self.prefix else 'share/Qt6')),
-                 '-DHDILib_DIR=' + cmake_path(self.hdi / 'lib/cmake/HDILib')], clean=clean)
+                 '-DHDILib_DIR=' + cmake_path(self.hdi / 'lib/cmake/HDILib')]
+            if name == 't-SNE-Analysis':
+                # Upstream defaults to fetching compiler-specific HDILib and
+                # FLANN packages from LKEB Artifactory. Besides being
+                # unavailable to many builders, those packages can disagree
+                # with this workflow's pinned vcpkg-built libraries. Always
+                # use the dependency set already prepared in this checkout.
+                plugin_options.extend([
+                    '-DMV_SNE_USE_ARTIFACTORY_LIBS=OFF',
+                    '-DHDILIB_ROOT=' + cmake_path(self.hdi / 'lib/cmake/HDILib'),
+                ])
+            if name == 'HDF5Loader':
+                # HDF5Loader defaults to private Artifactory archives. The
+                # shared native dependency workflow already provides HDF5 and
+                # zlib through vcpkg, matching the macOS plugin build path.
+                plugin_options.append('-DMV_H5_USE_VCPKG=ON')
+            self.configure_build(source, build_directory, self.install,
+                plugin_options, clean=clean)
             if self.system == 'windows' and repo.get('Group') == 'core' and not self.dry_run:
                 self.release_runtime_for_plugins()
 

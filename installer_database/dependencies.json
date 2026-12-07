@@ -3,6 +3,7 @@
     "Name",
     "Version / commit",
     "Enabled",
+    "Platforms JSON",
     "Linkage",
     "Build Script",
     "Artifacts JSON",
@@ -83,6 +84,19 @@
       "Requires JSON": "[]",
       "Recipe JSON": "{}",
       "Source URL": "https://www.qt.io/"
+    },
+    {
+      "Name": "vulkan-sdk",
+      "Version / commit": "1.4.350.0",
+      "Enabled": true,
+      "Platforms JSON": "[\"macos\"]",
+      "Linkage": "tool",
+      "Build Script": "build_vulkan_sdk.sh",
+      "Artifacts JSON": "[\"libraries/vulkan/1.4.350.0/macOS/bin/glslc\",\"libraries/vulkan/1.4.350.0/macOS/lib/cmake/vulkan/VulkanConfig.cmake\"]",
+      "Runtime Files JSON": "[]",
+      "Requires JSON": "[]",
+      "Recipe JSON": "{\"archive_sha256\":\"7acc181b8fd9b4781bf51ed086222ec95d22004b85b3d0a6683a7e48ca5a1679\"}",
+      "Source URL": "https://sdk.lunarg.com/sdk/download/1.4.350.0/mac/vulkansdk-macos-1.4.350.0.zip"
     },
     {
       "Name": "qads",

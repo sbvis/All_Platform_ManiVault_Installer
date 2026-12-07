@@ -418,7 +418,7 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
         "LIBRARIES_ROOT": str(ROOT / "libraries"),
         "QT_VERSION": val(project, "Qt version", "6.10.3"), "QT_DIR": project_path("Qt directory", ROOT / "libraries" / "qt" / val(project, "Qt version", "6.10.3") / "macos"),
         "VULKAN_SDK_VERSION": val(project, "Vulkan SDK version", "1.4.350.0"),
-        "VULKAN_SDK": str(absolute(val(project, "Vulkan SDK directory") or os.environ.get("VULKAN_SDK", ""), Path.home() / "VulkanSDK" / val(project, "Vulkan SDK version", "1.4.350.0") / "macOS")),
+        "VULKAN_SDK": str(absolute(val(project, "Vulkan SDK directory") or os.environ.get("VULKAN_SDK", ""), ROOT / "libraries" / "vulkan" / val(project, "Vulkan SDK version", "1.4.350.0") / "macOS")) if host() == "macos" or val(project, "Vulkan SDK directory") or os.environ.get("VULKAN_SDK") else "",
         "INSTALLER_MATERIALS_ROOT": str(base), "INSTALLER_MATERIALS": str(base),
         "PROJECTS_SOURCE_FILE": asset_path("Projects JSON", base / "projects.json"), "APP_CONFIG_SOURCE_FILE": asset_path("App JSON", base / "app.json"),
         "APP_ICON_FILE": asset_path("App icon", base / "macos/appimage-manivault.icns"), "DMG_BACKGROUND_IMAGE": asset_path("DMG background", base / "macos/dmg-background-manivault.png"),
@@ -460,8 +460,9 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
     return env_path, source
 
 
-def dependency_manifest(rows: list[dict[str, Any]], path: Path) -> None:
+def dependency_manifest(rows: list[dict[str, Any]], path: Path, project: dict[str, Any] | None = None) -> None:
     items = []
+    configured_sdk = val(project or {}, "Vulkan SDK directory") or os.environ.get("VULKAN_SDK", "")
     for row in rows:
         name, script = val(row, "Name"), val(row, "Build Script")
         if not name:
@@ -477,15 +478,43 @@ def dependency_manifest(rows: list[dict[str, Any]], path: Path) -> None:
         if script.upper() != "GENERIC" and not any((SCRIPTS / folder / script).is_file() for folder in ("common/dependencies", "platforms/macos/dependencies")):
             raise ValueError(f"Dependency {name}: build script not found: {script}")
         linkage = val(row, "Linkage", "static").lower()
-        if linkage not in {"static", "shared", "both", "header-only"}:
-            raise ValueError(f"Dependency {name}: Linkage must be static, shared, both, or header-only")
+        if linkage not in {"static", "shared", "both", "header-only", "tool"}:
+            raise ValueError(f"Dependency {name}: Linkage must be static, shared, both, header-only, or tool")
         try:
             runtime_artifacts = json.loads(val(row, "Runtime Files JSON", "[]"))
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid runtime files JSON in dependency {name}: {exc}") from exc
         if not isinstance(runtime_artifacts, list):
             raise ValueError(f"Dependency {name}: Runtime Files JSON must be a list")
-        items.append({"enabled": truth(row.get("Enabled")), "name": name, "version": val(row, "Version / commit"), "linkage": linkage, "script": script, "artifacts": artifacts, "runtimeArtifacts": runtime_artifacts, "requires": requires, "recipe": recipe})
+        version = val(row, "Version / commit")
+        try:
+            platforms = json.loads(val(row, "Platforms JSON", "[]"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid platform list in dependency {name}: {exc}") from exc
+        if not isinstance(platforms, list) or not all(item in {"macos", "windows", "linux"} for item in platforms):
+            raise ValueError(f"Dependency {name}: Platforms JSON must be a list of supported platforms")
+        artifacts = [str(value) for value in artifacts]
+        if name == "vulkan-sdk":
+            if configured_sdk:
+                # An explicit SDK path is a user override. Keep it authoritative
+                # and let the existing diagnostics validate it instead of
+                # downloading a second copy into the managed cache.
+                continue
+            sdk_version = val(project or {}, "Vulkan SDK version", val(row, "Version / commit"))
+            if sdk_version != val(row, "Version / commit"):
+                raise ValueError(f"Vulkan SDK {sdk_version} is not pinned in the dependency catalog; update its version and verified archive checksum there first")
+            version = sdk_version
+            artifacts = [value.replace("/1.4.350.0/", f"/{sdk_version}/") for value in artifacts]
+        items.append({"enabled": truth(row.get("Enabled")), "name": name, "version": version, "linkage": linkage, "script": script, "artifacts": artifacts, "runtimeArtifacts": runtime_artifacts, "requires": requires, "recipe": recipe, "platforms": platforms})
+    # macOS's HDILib build requires LunarG's compiler and CMake package. Treat
+    # it as a normal selected dependency so if-missing/always/skip all retain
+    # their usual meaning, while leaving Windows and Linux on their existing
+    # vcpkg Vulkan packages.
+    if host() == "macos" and not configured_sdk and any(item["name"] == "hdilib-vulkan" and item["enabled"] for item in items):
+        sdk = next((item for item in items if item["name"] == "vulkan-sdk"), None)
+        if sdk is None:
+            raise ValueError("The Vulkan SDK dependency is missing from the dependency catalog")
+        sdk["enabled"] = True
     path.write_text(json.dumps({"schemaVersion": 1, "dependencies": items}, indent=2) + "\n", encoding="utf-8")
 
 
@@ -848,7 +877,7 @@ def diagnose_project(profile: str, project: dict[str, Any], assets: list[dict[st
     qt_dir = ROOT / "libraries" / "qt" / version / "macos"
     report((qt_dir / "lib/cmake/Qt6/Qt6Config.cmake").is_file(), f"Qt {version} at {qt_dir}", "Set the correct Qt directory in the Projects sheet.")
     sdk_version = val(project, "Vulkan SDK version", "1.4.350.0")
-    sdk_dir = absolute(val(project, "Vulkan SDK directory") or os.environ.get("VULKAN_SDK", ""), Path.home() / "VulkanSDK" / sdk_version / "macOS")
+    sdk_dir = absolute(val(project, "Vulkan SDK directory") or os.environ.get("VULKAN_SDK", ""), ROOT / "libraries" / "vulkan" / sdk_version / "macOS")
     vulkan_ready = (sdk_dir / "bin/glslc").exists() or (sdk_dir / "lib/cmake/vulkan").exists()
     report(vulkan_ready, f"Vulkan SDK {sdk_version} at {sdk_dir}", "Install that SDK version or update its directory in the Projects sheet.")
     for key in ("Build root", "Install directory", "DMG staging directory", "DMG output directory"):
@@ -1078,7 +1107,7 @@ def main() -> int:
                 raise ValueError("Project dependency requirements need attention: " + "; ".join(problems) + ". Update project requirements or restore the matching catalog version.")
             selected_names = {val(row, "Dependency") for row in needed}
             deps = [{**row, "Enabled": val(row, "Name") in selected_names} for row in deps]
-        dependency_manifest([{**row, "Enabled": True} for row in deps] if dependency_operation else deps, dependency_path)
+        dependency_manifest([{**row, "Enabled": True} for row in deps] if dependency_operation else deps, dependency_path, project)
         if all_profiles:
             selected = sorted(projects, key=lambda item: item.lower())
             if "cytosplore-viewer-500" in selected:

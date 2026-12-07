@@ -707,7 +707,7 @@ def update_build_dependency(values: dict[str, Any]) -> None:
     build_script = str(values.get("Build Script", "")).strip()
     source_url = str(values.get("Source URL") or "").strip()
     enabled = str(values.get("Enabled", "true")).lower() in {"true", "yes", "1", "on"}
-    if not name or not version or linkage not in {"static", "shared", "both", "header-only"}:
+    if not name or not version or linkage not in {"static", "shared", "both", "header-only", "tool"}:
         raise ValueError("Provide a version and valid library linkage type.")
     try:
         artifacts = json.loads(str((values.get("Artifacts JSON") or "[]")))

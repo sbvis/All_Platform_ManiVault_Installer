@@ -51,7 +51,7 @@ def identity(entry: dict, entries: list[dict], seen: set | None = None) -> str:
     # System paths are machine-local preferences. Changing one should select a
     # different source at install time, not invalidate the managed build cache.
     recipe.pop('system', None)
-    value = {key: entry.get(key) for key in ('name', 'version', 'script', 'linkage', 'artifacts', 'runtimeArtifacts')}
+    value = {key: entry.get(key) for key in ('name', 'version', 'script', 'linkage', 'artifacts', 'runtimeArtifacts', 'platforms')}
     value['recipe'] = recipe
     value['requires'] = {name: identity(by_name[name], entries, seen) for name in entry.get('requires', [])}
     if name == 'hdilib-vulkan':
@@ -83,7 +83,8 @@ def entries_from_rows(rows: list[dict]) -> list[dict]:
         entry = {'name': str(row['Name']), 'version': str(row.get('Version / commit') or ''),
                  'script': str(row.get('Build Script') or 'GENERIC'), 'linkage': str(row.get('Linkage') or 'static')}
         for key, column, fallback in [('artifacts', 'Artifacts JSON', '[]'), ('runtimeArtifacts', 'Runtime Files JSON', '[]'),
-                                      ('requires', 'Requires JSON', '[]'), ('recipe', 'Recipe JSON', '{}')]:
+                                      ('requires', 'Requires JSON', '[]'), ('recipe', 'Recipe JSON', '{}'),
+                                      ('platforms', 'Platforms JSON', '[]')]:
             entry[key] = json.loads(str(row.get(column) or fallback))
         entries.append(entry)
     return entries

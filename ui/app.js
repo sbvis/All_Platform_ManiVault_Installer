@@ -1557,7 +1557,7 @@ function newDependency(seed = {}) {
         name: "Linkage",
         advanced: true,
         label: "Library type",
-        options: ["static", "shared", "both", "header-only"],
+        options: ["static", "shared", "both", "header-only", "tool"],
         value: seed.Linkage || "static",
       },
       {
@@ -1845,7 +1845,7 @@ function manageDependency(index) {
       {
         name: "Linkage",
         label: "Library type",
-        options: ["static", "shared", "both", "header-only"],
+        options: ["static", "shared", "both", "header-only", "tool"],
         value: item.linkage || "shared",
       },
       {

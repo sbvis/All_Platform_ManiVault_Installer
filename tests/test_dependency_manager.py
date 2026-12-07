@@ -75,3 +75,29 @@ touch "$TEST_OUTPUT"
                  patch.dict('os.environ', {'TEST_OUTPUT': str(output), 'ARCHS': '', 'MANIVAULT_VCPKG_RECIPE': '1'}):
                 self.assertEqual(manager.main(), 0)
             self.assertTrue(output.exists())
+
+    @unittest.skipIf(os.name == "nt", "Unix recipe fixture")
+    def test_tool_dependency_runs_its_pinned_setup_script(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scripts = root / 'dependencies'; scripts.mkdir()
+            output = root / 'installed'
+            script = scripts / 'build_vulkan_sdk.sh'
+            script.write_text('''#!/bin/bash
+set -eu
+[ "$DEPENDENCY_NAME" = vulkan-sdk ]
+[ "$DEPENDENCY_VERSION" = 1.4.350.0 ]
+touch "$TEST_OUTPUT"
+''')
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({'schemaVersion': 1, 'dependencies': [
+                {'name': 'vulkan-sdk', 'version': '1.4.350.0', 'script': script.name,
+                 'linkage': 'tool', 'artifacts': ['installed'], 'requires': [],
+                 'platforms': ['macos'], 'recipe': {'archive_sha256': 'a' * 64}}]}))
+            with patch.object(manager, 'SCRIPT_DIR', scripts), patch.object(manager, 'SCRIPTS_ROOT', root), \
+                 patch.object(manager, 'LIBRARIES_ROOT', root), patch.object(manager, 'host', return_value='macos'), \
+                 patch('sys.argv', ['manager', '--manifest', str(manifest)]), \
+                 patch.object(manager, 'prepare_macos_build_environment'), \
+                 patch.dict('os.environ', {'TEST_OUTPUT': str(output), 'ARCHS': '', 'MANIVAULT_VCPKG_RECIPE': '0'}):
+                self.assertEqual(manager.main(), 0)
+            self.assertTrue(output.exists())

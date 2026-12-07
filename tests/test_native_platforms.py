@@ -99,6 +99,49 @@ class NativePlatformTests(unittest.TestCase):
         self.assertIn('-DQT_HOST_PATH_CMAKE_DIR=' + native.cmake_path(host_kit / 'lib/cmake'), options)
         self.assertIn('-DQt6CoreTools_DIR=' + native.cmake_path(host_kit / 'lib/cmake/Qt6CoreTools'), options)
 
+    def test_tsne_build_uses_managed_hdilib_instead_of_artifactory(self):
+        context = self.context()
+        context['repositories'] = [{'Repository': 't-SNE-Analysis', 'Group': 'plugin', 'Enabled': True}]
+        backend = native.Backend(context, system='windows', dry_run=True)
+        with patch.object(backend, 'configure_build') as configure:
+            backend.build_project()
+        options = configure.call_args.args[3]
+        self.assertIn('-DMV_SNE_USE_ARTIFACTORY_LIBS=OFF', options)
+        self.assertIn('-DHDILIB_ROOT=' + native.cmake_path(backend.hdi / 'lib/cmake/HDILib'), options)
+
+    def test_hdf5_loader_uses_managed_native_dependencies(self):
+        context = self.context()
+        context['repositories'] = [{'Repository': 'HDF5Loader', 'Group': 'plugin', 'Enabled': True}]
+        backend = native.Backend(context, system='windows', dry_run=True)
+        with patch.object(backend, 'configure_build') as configure:
+            backend.build_project()
+        self.assertIn('-DMV_H5_USE_VCPKG=ON', configure.call_args.args[3])
+
+    def test_vulkan_sdk_is_managed_on_macos_and_filtered_from_other_platforms(self):
+        rows = json.loads((ROOT / 'installer_database/dependencies.json').read_text())['records']
+        rows = [{**row, 'Enabled': row['Name'] == 'hdilib-vulkan'} for row in rows]
+        with tempfile.TemporaryDirectory() as directory, patch.object(installer_engine, 'host', return_value='macos'):
+            manifest = Path(directory) / 'dependencies.json'
+            installer_engine.dependency_manifest(rows, manifest, {'Vulkan SDK version': '1.4.350.0'})
+            items = json.loads(manifest.read_text())['dependencies']
+        sdk = next(item for item in items if item['name'] == 'vulkan-sdk')
+        self.assertTrue(sdk['enabled'])
+        self.assertEqual(sdk['platforms'], ['macos'])
+        self.assertEqual(len(sdk['artifacts']), 2)
+        self.assertFalse(native.selected_entries([sdk], system='windows'))
+        self.assertEqual(native.selected_entries([sdk], system='macos'), [sdk])
+
+    def test_custom_vulkan_sdk_path_remains_authoritative(self):
+        rows = json.loads((ROOT / 'installer_database/dependencies.json').read_text())['records']
+        rows = [{**row, 'Enabled': row['Name'] == 'hdilib-vulkan'} for row in rows]
+        with tempfile.TemporaryDirectory() as directory, patch.object(installer_engine, 'host', return_value='macos'):
+            manifest = Path(directory) / 'dependencies.json'
+            installer_engine.dependency_manifest(rows, manifest, {
+                'Vulkan SDK version': '1.4.350.0', 'Vulkan SDK directory': 'E:/custom/vulkan'
+            })
+            items = json.loads(manifest.read_text())['dependencies']
+        self.assertNotIn('vulkan-sdk', {item['name'] for item in items})
+
     def test_windows_backend_allows_unselected_architecture_for_dependencies_only(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(native, 'ROOT', Path(directory)):
             context = self.context()
