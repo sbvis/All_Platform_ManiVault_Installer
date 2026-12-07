@@ -295,7 +295,10 @@ def main() -> int:
                     if not artifacts_present(dependency, architectures):
                         print(f"✗ {name}: required dependency {requirement} is still missing artifacts", file=sys.stderr)
                         return 2
-            print(f"▶ {name} {version} [{item['linkage']}]: {'would build' if args.dry_run else 'building'} ({script.name})")
+            recipe = item.get("recipe", {})
+            prebuilt_archive = isinstance(recipe, dict) and bool(recipe.get("archive_sha256"))
+            action = "install pinned prebuilt archive" if prebuilt_archive else "build"
+            print(f"▶ {name} {version} [{item['linkage']}]: {'would ' if args.dry_run else ''}{action} ({script.name})")
             if args.dry_run:
                 continue
             command = [sys.executable, str(script), "--name", name, "--version", version, "--linkage", str(item["linkage"]), "--recipe", json.dumps(item.get("recipe", {}))] if generic_recipe else ["bash", str(script)]

@@ -102,9 +102,10 @@ touch "$TEST_OUTPUT"
             with patch.object(manager, 'SCRIPT_DIR', scripts), patch.object(manager, 'SCRIPTS_ROOT', root), \
                  patch.object(manager, 'LIBRARIES_ROOT', root), patch.object(manager, 'host', return_value='macos'), \
                  patch('sys.argv', ['manager', '--manifest', str(manifest)]), \
-                 patch('sys.stdout', io.StringIO()), \
+                 patch('sys.stdout', io.StringIO()) as stdout, \
                  patch.object(manager, 'prepare_macos_build_environment'), \
                  patch.object(manager.subprocess, 'run', side_effect=execute_tool), \
                  patch.dict('os.environ', {'TEST_OUTPUT': str(output), 'ARCHS': '', 'MANIVAULT_VCPKG_RECIPE': '0'}):
                 self.assertEqual(manager.main(), 0)
+            self.assertIn('install pinned prebuilt archive', stdout.getvalue())
             self.assertTrue(output.exists())

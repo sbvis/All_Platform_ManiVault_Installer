@@ -141,8 +141,9 @@ class NativePlatformTests(unittest.TestCase):
         ]
         for path in consumers:
             with self.subTest(script=path.name):
-                self.assertNotIn('Vulkan_DIR', path.read_text())
-                self.assertIn('VULKAN_SDK', path.read_text())
+                content = path.read_text(encoding='utf-8')
+                self.assertNotIn('Vulkan_DIR', content)
+                self.assertIn('VULKAN_SDK', content)
 
     def test_custom_vulkan_sdk_path_remains_authoritative(self):
         rows = json.loads((ROOT / 'installer_database/dependencies.json').read_text())['records']
