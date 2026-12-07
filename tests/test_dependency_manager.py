@@ -1,6 +1,7 @@
-import os
+import io
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -76,7 +77,6 @@ touch "$TEST_OUTPUT"
                 self.assertEqual(manager.main(), 0)
             self.assertTrue(output.exists())
 
-    @unittest.skipIf(os.name == "nt", "Unix recipe fixture")
     def test_tool_dependency_runs_its_pinned_setup_script(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -94,10 +94,17 @@ touch "$TEST_OUTPUT"
                 {'name': 'vulkan-sdk', 'version': '1.4.350.0', 'script': script.name,
                  'linkage': 'tool', 'artifacts': ['installed'], 'requires': [],
                  'platforms': ['macos'], 'recipe': {'archive_sha256': 'a' * 64}}]}))
+            def execute_tool(command, *, cwd, env, check):
+                self.assertEqual(Path(command[1]), script)
+                Path(env['TEST_OUTPUT']).touch()
+                return subprocess.CompletedProcess(command, 0)
+
             with patch.object(manager, 'SCRIPT_DIR', scripts), patch.object(manager, 'SCRIPTS_ROOT', root), \
                  patch.object(manager, 'LIBRARIES_ROOT', root), patch.object(manager, 'host', return_value='macos'), \
                  patch('sys.argv', ['manager', '--manifest', str(manifest)]), \
+                 patch('sys.stdout', io.StringIO()), \
                  patch.object(manager, 'prepare_macos_build_environment'), \
+                 patch.object(manager.subprocess, 'run', side_effect=execute_tool), \
                  patch.dict('os.environ', {'TEST_OUTPUT': str(output), 'ARCHS': '', 'MANIVAULT_VCPKG_RECIPE': '0'}):
                 self.assertEqual(manager.main(), 0)
             self.assertTrue(output.exists())

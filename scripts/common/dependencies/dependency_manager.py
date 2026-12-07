@@ -317,7 +317,7 @@ def main() -> int:
                     backup.parent.mkdir(parents=True, exist_ok=True)
                     shutil.move(str(source_root), str(backup))
                     print(f"Preserved previous {name} source and outputs in {backup}", flush=True)
-            if name != "hdilib-vulkan" and os.environ.get("MANIVAULT_VCPKG_RECIPE") != "1":
+            if uses_vcpkg:
                 pending_vcpkg.append(item)
                 continue
             completed = subprocess.run(command, cwd=SCRIPTS_ROOT, env=build_env, check=False)
