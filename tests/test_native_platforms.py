@@ -18,7 +18,11 @@ from scripts.common.packaging import publish_installer
 from scripts.platforms.windows import toolchain
 from scripts.platforms.windows import workspace as windows_workspace
 from scripts.platforms.windows.qt_deploy import arm64_deployment_tools, finalize_arm64_deployment
-from scripts.platforms.windows.patches.patch_core_windows_header_scope import patch_source as patch_core_windows_headers
+from scripts.platforms.windows.patches.patch_core_windows_header_scope import (
+    patch_core_source,
+    patch_source as patch_core_windows_headers,
+    resolve_miscellaneous_source,
+)
 from installer_runtime.common import locking
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / '.manivault-root').is_file())
@@ -123,6 +127,27 @@ class NativePlatformTests(unittest.TestCase):
             self.assertLess(patched.index('#include <windows.h>'), patched.index('namespace mv::util'))
             self.assertNotIn('namespace mv::util\n{\n#ifdef Q_OS_WIN\n\n#include <windows.h>', patched)
             self.assertFalse(patch_core_windows_headers(source))
+
+    def test_windows_core_patch_resolves_supported_source_layouts(self):
+        source_text = '''#include <exception>\n\nnamespace mv::util\n{\n#ifdef Q_OS_WIN\n\n#include <windows.h>\n#include <psapi.h>\n\n    MemoryStats getMemoryStats()\n    {\n        return {};\n    }\n#endif\n}\n'''
+        layouts = (
+            Path('src/lib/util/Miscellaneous.cpp'),
+            Path('ManiVault/src/util/Miscellaneous.cpp'),
+        )
+        for layout in layouts:
+            with self.subTest(layout=layout.as_posix()), tempfile.TemporaryDirectory() as directory:
+                core_root = Path(directory)
+                source = core_root / layout
+                source.parent.mkdir(parents=True)
+                source.write_text(source_text, encoding='utf-8')
+                self.assertEqual(resolve_miscellaneous_source(core_root), source)
+                self.assertTrue(patch_core_source(core_root))
+                self.assertFalse(patch_core_source(core_root))
+
+    def test_windows_core_patch_reports_unknown_source_layout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(FileNotFoundError, 'Supported source layouts'):
+                resolve_miscellaneous_source(Path(directory))
 
     def test_emit_does_not_abort_on_legacy_console_encoding(self):
         class LegacyConsole:

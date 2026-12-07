@@ -694,8 +694,8 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 from scripts.common.dependencies.core_sources import seed_core_sources
                 seed_core_sources(source, ROOT / 'libraries', ROOT / 'installer_database/source_pins.json')
                 if self.system == 'windows':
-                    from scripts.platforms.windows.patches.patch_core_windows_header_scope import patch_source
-                    patch_source(source / 'src/lib/util/Miscellaneous.cpp')
+                    from scripts.platforms.windows.patches.patch_core_windows_header_scope import patch_core_source
+                    patch_core_source(source)
                     # The upstream core target embeds res/icons/AppIcon.ico in
                     # the application EXE. Apply the profile's OS icon before
                     # CMake configures its Windows resource compiler.
