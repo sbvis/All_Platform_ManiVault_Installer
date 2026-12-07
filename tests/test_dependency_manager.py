@@ -71,6 +71,7 @@ touch "$TEST_OUTPUT"
                  'artifacts': ['installed'], 'requires': [], 'recipe': {'buildSystem': 'cmake'}}]}))
             with patch.object(manager, 'SCRIPT_DIR', scripts), patch.object(manager, 'SCRIPTS_ROOT', root), patch.object(manager, 'LIBRARIES_ROOT', root), \
                  patch('sys.argv', ['manager', '--manifest', str(manifest)]), \
+                 patch.object(manager, 'prepare_macos_build_environment'), \
                  patch.dict('os.environ', {'TEST_OUTPUT': str(output), 'ARCHS': '', 'MANIVAULT_VCPKG_RECIPE': '1'}):
                 self.assertEqual(manager.main(), 0)
             self.assertTrue(output.exists())

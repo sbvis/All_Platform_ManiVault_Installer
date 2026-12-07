@@ -133,7 +133,7 @@ marker_matches_requested_modules() {
     [ -f "$MODULES_MARKER" ] || return 1
     local requested installed
     requested="$(printf '%s\n' $REQUESTED_QT_MODULES | sort -u)"
-    installed="$(sed -n '/^Installed add-on modules:$/,/^$/p' "$MODULES_MARKER" | sed '1d;$d' | sort -u)"
+    installed="$(sed -n '/^Requested add-on modules:$/,/^$/p' "$MODULES_MARKER" | sed '1d;$d' | sort -u)"
     [ -n "$installed" ] && [ "$installed" = "$requested" ]
 }
 
@@ -420,6 +420,9 @@ verify_qt
     echo "Qt version: $QT_VERSION"
     echo "Architecture: $QT_ARCH"
     echo "Installation: $QT_DIR"
+    echo
+    echo "Requested add-on modules:"
+    printf '%s\n' $REQUESTED_QT_MODULES | sort -u
     echo
     echo "Installed add-on modules:"
     printf '%s\n' "${QT_MODULES[@]}"

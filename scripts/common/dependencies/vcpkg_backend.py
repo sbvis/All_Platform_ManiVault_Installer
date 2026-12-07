@@ -58,7 +58,7 @@ def macos_compiler_environment(environment: dict[str, str]) -> dict[str, str]:
     for variable, command in commands.items():
         try:
             value = subprocess.check_output(command, text=True, stderr=subprocess.STDOUT,
-                                            env=resolved)
+                                            env=resolved).strip()
         except (OSError, subprocess.CalledProcessError) as exc:
             detail = getattr(exc, 'output', None)
             detail = detail.decode(errors='replace') if isinstance(detail, bytes) else str(detail or exc)

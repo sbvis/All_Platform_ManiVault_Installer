@@ -33,9 +33,9 @@ class VcpkgBackendTests(unittest.TestCase):
                            'CFLAGS': '-arch x86_64', 'CXXFLAGS': '-arch x86_64',
                            'CPPFLAGS': '-isysroot /stale/sdk', 'LDFLAGS': '-L/stale',
                            'KEEP_ME': 'preserved'}
+            discovered_tools = [str(path) + '\n' for path in (developer, compiler, compilerxx, linker, sdk)]
             with patch.object(backend.sys, 'platform', 'darwin'), \
-                 patch.object(backend.subprocess, 'check_output', side_effect=[
-                     str(developer), str(compiler), str(compilerxx), str(linker), str(sdk)]):
+                 patch.object(backend.subprocess, 'check_output', side_effect=discovered_tools):
                 result = backend.macos_compiler_environment(environment)
             self.assertEqual(result['DEVELOPER_DIR'], str(developer))
             self.assertEqual(result['CC'], str(compiler))
