@@ -2536,18 +2536,22 @@ button.build-readiness:hover {
     box-shadow 0.25s;
 }
 .build-route .workflow-step > span {
-  flex: initial;
+  flex: 1 1 0;
+  min-width: 0;
   border: 0;
   padding: 0;
   background: transparent;
   text-align: left;
   font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .workflow-step small {
   display: block;
   font-size: 9px;
   color: var(--muted);
   margin-top: 2px;
+  overflow-wrap: anywhere;
 }
 .step-number {
   display: grid;
@@ -2864,6 +2868,7 @@ body:is([data-view="activity"], [data-view="dependencies"]) .workspace-toolbar {
     gap: 5px;
   }
   .build-route .workflow-step > span {
+    flex: initial;
     white-space: normal;
     text-align: center;
     font-size: 8px;
