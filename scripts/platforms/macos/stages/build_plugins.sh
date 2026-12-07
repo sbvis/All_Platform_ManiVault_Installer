@@ -179,66 +179,12 @@ build_plugin() {
             return 1
         fi
 
-        python3 - "$umap_dependencies_file" "$WORKSPACE_ROOT/installer_database/source_pins.json" "$LIBRARIES_ROOT" <<'PYTHON'
-from pathlib import Path
-import json
-import re
-import sys
-
-path = Path(sys.argv[1])
-text = path.read_text()
-
-# Suppress an upstream patch only when an installed central source actually
-# supplies that patch. Other transitive dependencies must keep their patches.
-registry = json.loads(Path(sys.argv[2]).read_text())["dependencies"]
-libraries = Path(sys.argv[3])
-dependencies = []
-for entry in registry:
-    if entry["name"] not in {"umappp", "knncolle_hnsw", "knncolle_annoy"} or not entry.get("patch_file"):
-        continue
-    source = libraries / entry["source"]
-    marker = source / entry.get("version_file", ".installer-version")
-    expected = entry.get("version") or entry.get("git_tag")
-    if source.is_dir() and marker.is_file() and marker.read_text().strip() == expected:
-        dependencies.append(entry["name"])
-
-for name in dependencies:
-    pattern = re.compile(
-        r'^([ \t]*)fetch_cpm_repo_patch\(\s*'
-        + re.escape(name)
-        + r'\s+("[^"]+")\s+([^\s)]+)\s+"[^"]+"\s*\)',
-        re.MULTILINE,
-    )
-
-    text, replacements = pattern.subn(
-        lambda match: (
-            f"{match.group(1)}fetch_cpm_repo("
-            f"{name} {match.group(2)} {match.group(3)})"
-        ),
-        text,
-    )
-
-    if replacements != 1:
-        raise SystemExit(
-            f"ERROR: Expected exactly one patched declaration for "
-            f"{name}; found {replacements}."
-        )
-
-    if re.search(
-        r'^[ \t]*fetch_cpm_repo_patch\(\s*'
-        + re.escape(name)
-        + r'\b',
-        text,
-        re.MULTILINE,
-    ):
-        raise SystemExit(f"ERROR: Local patch declaration remains for {name}.")
-
-if path.read_text() != text:
-    path.write_text(text)
-print("Central-patch protection prepared for UMAPPP, HNSW and Annoy.")
-PYTHON
-
-        if [[ $? -ne 0 ]]; then
+        if ! python3 "$SCRIPTS_ROOT/common/dependencies/prepare_umap_cmake_declarations.py" \
+            "$umap_dependencies_file" \
+            --manifest "$WORKSPACE_ROOT/installer_database/source_pins.json" \
+            --requirements "$WORKSPACE_ROOT/installer_database/project_dependencies.json" \
+            --libraries "$LIBRARIES_ROOT" \
+            --project "${PROFILE_NAME:-}"; then
             echo "ERROR: Could not prepare UMAP dependency overlay."
             return 1
         fi

@@ -312,6 +312,26 @@ class NativePlatformTests(unittest.TestCase):
             cups_port = (overlay / 'cups/portfile.cmake').read_text()
             self.assertIn('vcpkg_configure_make(SOURCE_PATH "${SOURCE_PATH}" COPY_SOURCE', cups_port)
 
+    def test_windows_project_prepares_centrally_patched_umap_declarations(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(native, 'ROOT', Path(directory)):
+            root = Path(directory)
+            declarations = root / 'sources/example/UMAP-Plugin/cmake/GetExternalDependencies.cmake'
+            declarations.parent.mkdir(parents=True)
+            declarations.write_text('')
+            (declarations.parent.parent / 'CMakeLists.txt').write_text('')
+            context = self.context()
+            context['repositories'] = [{'Repository': 'UMAP-Plugin', 'Group': 'plugin'}]
+            backend = native.Backend(context, system='windows', architecture_name='x64')
+            commands = []
+            with patch.object(backend, 'check'), patch.object(backend, 'run', side_effect=commands.append), \
+                 patch.object(backend, 'configure_build'):
+                backend.build_project()
+            prepare = next(command for command in commands
+                           if Path(str(command[1])).name == 'prepare_umap_cmake_declarations.py')
+            self.assertEqual(Path(prepare[2]), declarations)
+            self.assertIn('--project', prepare)
+            self.assertEqual(prepare[prepare.index('--project') + 1], 'example')
+
     def test_windows_arm64_uses_supported_vulkan_loader_c_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

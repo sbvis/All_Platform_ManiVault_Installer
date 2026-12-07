@@ -690,6 +690,13 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
             source = resolve(self.project.get('Core source directory', ''), self.source / name) if repo.get('Group') == 'core' else self.source / name
             if not self.dry_run and not (source / 'CMakeLists.txt').is_file():
                 raise RuntimeError(f'Missing CMake project: {name}. Clone repositories first.')
+            if name == 'UMAP-Plugin' and not self.dry_run:
+                declarations = source / 'cmake/GetExternalDependencies.cmake'
+                if declarations.is_file():
+                    self.run([sys.executable, ROOT / 'scripts/common/dependencies/prepare_umap_cmake_declarations.py',
+                              declarations, '--manifest', ROOT / 'installer_database/source_pins.json',
+                              '--requirements', ROOT / 'installer_database/project_dependencies.json',
+                              '--libraries', ROOT / 'libraries', '--project', self.profile])
             if not self.dry_run and repo.get('Group') == 'core':
                 from scripts.common.dependencies.core_sources import seed_core_sources
                 seed_core_sources(source, ROOT / 'libraries', ROOT / 'installer_database/source_pins.json')
