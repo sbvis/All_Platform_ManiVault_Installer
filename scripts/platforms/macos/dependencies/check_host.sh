@@ -13,27 +13,39 @@ if [ "$(uname -s)" != Darwin ]; then
     echo "Native installer builds require macOS." >&2
     exit 1
 fi
+if [[ -z "${DEVELOPER_DIR:-}" ]]; then
+    if ! DEVELOPER_DIR="$(xcode-select -p 2>/dev/null)" || [[ -z "$DEVELOPER_DIR" ]]; then
+        echo "Apple's active developer directory could not be found. Install or select Xcode Command Line Tools, then run xcode-select --install." >&2
+        exit 1
+    fi
+fi
+export DEVELOPER_DIR
 if ! xcrun --find clang >/dev/null 2>&1; then
     echo "Apple command line tools are missing. Run xcode-select --install, finish installation, then retry." >&2
     exit 1
 fi
 if ! APPLE_CC="$(xcrun --find clang 2>/dev/null)" || \
    ! APPLE_CXX="$(xcrun --find clang++ 2>/dev/null)" || \
+   ! APPLE_LD="$(xcrun --find ld 2>/dev/null)" || \
    ! APPLE_SDK="$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)" || \
-   [[ ! -x "$APPLE_CC" || ! -x "$APPLE_CXX" || ! -d "$APPLE_SDK" ]]; then
+   [[ ! -x "$APPLE_CC" || ! -x "$APPLE_CXX" || ! -x "$APPLE_LD" || ! -d "$APPLE_SDK" ]]; then
     echo "The active Xcode/Command Line Tools installation is incomplete. Select a valid installation with xcode-select, then retry." >&2
     exit 1
 fi
+export CC="$APPLE_CC" CXX="$APPLE_CXX" LD="$APPLE_LD" SDKROOT="$APPLE_SDK" CMAKE_OSX_SYSROOT="$APPLE_SDK"
+unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+echo "Apple toolchain: developer=$DEVELOPER_DIR; clang=$APPLE_CC; clang++=$APPLE_CXX; ld=$APPLE_LD; SDK=$APPLE_SDK"
 COMPILER_CHECK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/manivault-compiler-check.XXXXXX")"
 trap 'rm -rf "$COMPILER_CHECK_DIR"' EXIT
 printf 'int main(void) { return 0; }\n' > "$COMPILER_CHECK_DIR/compiler-check.c"
 printf 'int main() { return 0; }\n' > "$COMPILER_CHECK_DIR/compiler-check.cpp"
-if ! "$APPLE_CC" -isysroot "$APPLE_SDK" "$COMPILER_CHECK_DIR/compiler-check.c" -o "$COMPILER_CHECK_DIR/compiler-check-c" >/dev/null 2>&1; then
-    echo "The active Apple C compiler cannot compile and link with SDK $APPLE_SDK. Update or reselect Xcode/Command Line Tools, then retry." >&2
+UNIVERSAL_ARCH_FLAGS=(-arch x86_64 -arch arm64 -isysroot "$APPLE_SDK" -mmacosx-version-min=12.0)
+if ! "$APPLE_CC" "${UNIVERSAL_ARCH_FLAGS[@]}" "$COMPILER_CHECK_DIR/compiler-check.c" -o "$COMPILER_CHECK_DIR/compiler-check-c" >/dev/null 2>&1; then
+    echo "The selected Apple C compiler/linker cannot build the installer’s universal x86_64 + arm64 target with SDK $APPLE_SDK. Select a matching Xcode/Command Line Tools installation with xcode-select, then retry." >&2
     exit 1
 fi
-if ! "$APPLE_CXX" -isysroot "$APPLE_SDK" "$COMPILER_CHECK_DIR/compiler-check.cpp" -o "$COMPILER_CHECK_DIR/compiler-check-cxx" >/dev/null 2>&1; then
-    echo "The active Apple C++ compiler cannot compile and link with SDK $APPLE_SDK. Update or reselect Xcode/Command Line Tools, then retry." >&2
+if ! "$APPLE_CXX" "${UNIVERSAL_ARCH_FLAGS[@]}" "$COMPILER_CHECK_DIR/compiler-check.cpp" -o "$COMPILER_CHECK_DIR/compiler-check-cxx" >/dev/null 2>&1; then
+    echo "The selected Apple C++ compiler/linker cannot build the installer’s universal x86_64 + arm64 target with SDK $APPLE_SDK. Select a matching Xcode/Command Line Tools installation with xcode-select, then retry." >&2
     exit 1
 fi
 if [[ "$COMPILER_ONLY" == 1 ]]; then

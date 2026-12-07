@@ -24,8 +24,10 @@ class VcpkgBackendTests(unittest.TestCase):
     def test_macos_vcpkg_pins_the_active_apple_compiler_and_clears_foreign_flags(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            developer = root / 'Developer'; developer.mkdir()
             compiler = root / 'clang'; compiler.touch()
             compilerxx = root / 'clang++'; compilerxx.touch()
+            linker = root / 'ld'; linker.touch()
             sdk = root / 'MacOSX.sdk'; sdk.mkdir()
             environment = {'CC': 'brew-clang', 'CXX': 'brew-clang++',
                            'CFLAGS': '-arch x86_64', 'CXXFLAGS': '-arch x86_64',
@@ -33,11 +35,14 @@ class VcpkgBackendTests(unittest.TestCase):
                            'KEEP_ME': 'preserved'}
             with patch.object(backend.sys, 'platform', 'darwin'), \
                  patch.object(backend.subprocess, 'check_output', side_effect=[
-                     str(compiler), str(compilerxx), str(sdk)]):
+                     str(developer), str(compiler), str(compilerxx), str(linker), str(sdk)]):
                 result = backend.macos_compiler_environment(environment)
+            self.assertEqual(result['DEVELOPER_DIR'], str(developer))
             self.assertEqual(result['CC'], str(compiler))
             self.assertEqual(result['CXX'], str(compilerxx))
+            self.assertEqual(result['LD'], str(linker))
             self.assertEqual(result['SDKROOT'], str(sdk))
+            self.assertEqual(result['CMAKE_OSX_SYSROOT'], str(sdk))
             self.assertEqual(result['KEEP_ME'], 'preserved')
             for variable in ('CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS'):
                 self.assertNotIn(variable, result)
@@ -55,7 +60,7 @@ class VcpkgBackendTests(unittest.TestCase):
             target_kit.mkdir(parents=True)
             target_marker = target_kit / 'full-target-kit.marker'
             target_marker.write_text('preserve the complete x64 target kit')
-            python = libraries / '.tools/aqtinstall/Scripts/python.exe'
+            python = qt_backend._python(libraries / '.tools/aqtinstall')
             python.parent.mkdir(parents=True)
             python.touch()
             commands = []
@@ -65,12 +70,12 @@ class VcpkgBackendTests(unittest.TestCase):
                 if '-c' in command:
                     return subprocess.CompletedProcess(command, 0, qt_backend.AQT_VERSION, '')
                 kit = qt_backend.qt_host_tools_path(libraries, '6.10.3')
-                (kit / 'lib/cmake/Qt6').mkdir(parents=True)
+                (kit / 'lib/cmake/Qt6').mkdir(parents=True, exist_ok=True)
                 (kit / 'lib/cmake/Qt6/Qt6Config.cmake').touch()
                 core_tools = kit / 'lib/cmake/Qt6CoreTools'
-                core_tools.mkdir(parents=True)
+                core_tools.mkdir(parents=True, exist_ok=True)
                 (core_tools / 'Qt6CoreToolsConfig.cmake').touch()
-                (kit / 'bin').mkdir(parents=True)
+                (kit / 'bin').mkdir(parents=True, exist_ok=True)
                 for tool in ('moc', 'rcc', 'uic', 'windeployqt', 'qtpaths'):
                     (kit / 'bin' / (tool + '.exe')).touch()
                 return subprocess.CompletedProcess(command, 0, '', '')

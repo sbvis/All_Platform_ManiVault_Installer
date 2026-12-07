@@ -143,6 +143,14 @@ def ordered_closure(selected: list[str], by_name: dict[str, dict[str, object]]) 
     return result
 
 
+def prepare_macos_build_environment() -> None:
+    """Use one active Apple compiler, linker and SDK for all dependency recipes."""
+    if host() != "macos":
+        return
+    from scripts.common.dependencies.vcpkg_backend import macos_compiler_environment
+    os.environ.update(macos_compiler_environment(dict(os.environ)))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("skip", "if-missing", "always"), default="if-missing")
@@ -151,6 +159,13 @@ def main() -> int:
     parser.add_argument("--check-only", action="store_true", help="Report missing outputs without implying builds are disabled")
     parser.add_argument("--manifest", type=Path, default=Path(os.environ.get("DEPENDENCY_MANIFEST_FILE", DEFAULT_MANIFEST)))
     args = parser.parse_args()
+
+    if not args.dry_run and host() == "macos":
+        try:
+            prepare_macos_build_environment()
+        except RuntimeError as exc:
+            print(f"macOS compiler setup failed: {exc}", file=sys.stderr)
+            return 2
 
     try:
         items = load_manifest(args.manifest)

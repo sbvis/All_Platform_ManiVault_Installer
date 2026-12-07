@@ -14,20 +14,38 @@ spec.loader.exec_module(manager)
 
 
 class DependencyManagerTests(unittest.TestCase):
+    def test_macos_dependency_recipes_receive_the_selected_apple_toolchain(self):
+        environment = {'CC': 'selected-clang', 'SDKROOT': 'selected-sdk'}
+        with patch.object(manager, 'host', return_value='macos'), \
+             patch('scripts.common.dependencies.vcpkg_backend.macos_compiler_environment',
+                   return_value=environment) as resolve, \
+             patch.dict(os.environ, {'CC': 'inherited-clang'}, clear=True):
+            manager.prepare_macos_build_environment()
+            resolve.assert_called_once()
+            self.assertEqual(os.environ['CC'], 'selected-clang')
+            self.assertEqual(os.environ['SDKROOT'], 'selected-sdk')
+
+    def test_non_macos_dependency_recipes_keep_their_environment(self):
+        with patch.object(manager, 'host', return_value='linux'), \
+             patch('scripts.common.dependencies.vcpkg_backend.macos_compiler_environment') as resolve:
+            manager.prepare_macos_build_environment()
+            resolve.assert_not_called()
+
     def test_macos_architecture_checks_pass_the_binary_before_the_architecture(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / 'libsample.a').write_bytes(b'fixture')
             item = {'name': 'sample', 'version': '1.0', 'artifacts': ['libsample.a']}
             with patch.object(manager, 'LIBRARIES_ROOT', root), \
+                 patch.object(manager, 'host', return_value='macos'), \
                  patch.object(manager.shutil, 'which', return_value='lipo'), \
                  patch.object(manager.subprocess, 'run',
                               return_value=subprocess.CompletedProcess([], 0)) as run:
                 self.assertEqual(manager.missing_artifacts(item, ['x86_64', 'arm64']), [])
             commands = [call.args[0] for call in run.call_args_list]
-            self.assertEqual([command[1:] for command in commands], [
-                [str(root / 'libsample.a'), '-verify_arch', 'x86_64'],
-                [str(root / 'libsample.a'), '-verify_arch', 'arm64'],
+            self.assertEqual([[Path(command[1]).resolve(), *command[2:]] for command in commands], [
+                [(root / 'libsample.a').resolve(), '-verify_arch', 'x86_64'],
+                [(root / 'libsample.a').resolve(), '-verify_arch', 'arm64'],
             ])
 
     @unittest.skipIf(os.name == "nt", "Unix recipe fixture")

@@ -415,7 +415,7 @@ class Backend(WindowsPackaging, LinuxPackaging):
 
     def prepare_overlays(self, vcpkg: Path, entries: list[dict]) -> Path:
         overlays = self.state / 'ports'
-        overlays.mkdir(exist_ok=True)
+        overlays.mkdir(parents=True, exist_ok=True)
         by_name = {e['name']: e for e in entries}
         # Vulkan Loader's optional MSVC ARM64 MASM path fails while emitting
         # asm_offset.asm. Use its upstream-supported C fallback for this target.

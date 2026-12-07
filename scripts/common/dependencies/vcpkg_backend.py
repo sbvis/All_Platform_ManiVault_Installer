@@ -28,18 +28,37 @@ def run(command, **kwargs):
 
 
 def macos_compiler_environment(environment: dict[str, str]) -> dict[str, str]:
-    """Pin vcpkg/CMake to the active Xcode or Command Line Tools toolchain."""
+    """Pin every macOS build to one selected Apple compiler, linker and SDK."""
     if sys.platform != 'darwin':
         return environment
     resolved = environment.copy()
+    developer_dir = resolved.get('DEVELOPER_DIR', '').strip()
+    if not developer_dir:
+        try:
+            developer_dir = subprocess.check_output(
+                ['xcode-select', '-p'], text=True, stderr=subprocess.STDOUT
+            ).strip()
+        except (OSError, subprocess.CalledProcessError) as exc:
+            detail = getattr(exc, 'output', None)
+            detail = detail.decode(errors='replace') if isinstance(detail, bytes) else str(detail or exc)
+            raise RuntimeError(
+                "Apple's active developer directory could not be resolved with xcode-select -p. "
+                'Install or select Xcode Command Line Tools, then run xcode-select --install. '
+                f'Detail: {detail.strip()[-1200:]}'
+            ) from None
+    if not developer_dir or not Path(developer_dir).is_dir():
+        raise RuntimeError(f"Apple's active developer directory is missing or invalid: {developer_dir or '(empty)'}. Select a valid Xcode/Command Line Tools installation.")
+    resolved['DEVELOPER_DIR'] = developer_dir
     commands = {
         'CC': ['xcrun', '--find', 'clang'],
         'CXX': ['xcrun', '--find', 'clang++'],
+        'LD': ['xcrun', '--find', 'ld'],
         'SDKROOT': ['xcrun', '--sdk', 'macosx', '--show-sdk-path'],
     }
     for variable, command in commands.items():
         try:
-            value = subprocess.check_output(command, text=True, stderr=subprocess.STDOUT).strip()
+            value = subprocess.check_output(command, text=True, stderr=subprocess.STDOUT,
+                                            env=resolved)
         except (OSError, subprocess.CalledProcessError) as exc:
             detail = getattr(exc, 'output', None)
             detail = detail.decode(errors='replace') if isinstance(detail, bytes) else str(detail or exc)
@@ -56,7 +75,13 @@ def macos_compiler_environment(environment: dict[str, str]) -> dict[str, str]:
     # CMake reject an otherwise valid active Apple compiler on another Mac.
     for variable in ('CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS'):
         resolved.pop(variable, None)
-    print(f"Using Apple Clang ({resolved['CC']}, {resolved['CXX']}) with SDK {resolved['SDKROOT']}", flush=True)
+    resolved['CMAKE_OSX_SYSROOT'] = resolved['SDKROOT']
+    print(
+        "Using one Apple toolchain: "
+        f"developer={resolved['DEVELOPER_DIR']}; CC={resolved['CC']}; "
+        f"CXX={resolved['CXX']}; LD={resolved['LD']}; SDK={resolved['SDKROOT']}",
+        flush=True,
+    )
     return resolved
 
 

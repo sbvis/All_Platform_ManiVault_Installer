@@ -119,10 +119,10 @@ class NativePlatformTests(unittest.TestCase):
                 (host_qt / 'bin' / name).touch()
             deploy, qtpaths, tool_dir = arm64_deployment_tools(root / 'build', target_qt, host_qt)
             self.assertEqual(deploy, host_qt / 'bin/windeployqt.exe')
-            self.assertIn(f'Prefix={target_qt.as_posix()}', (tool_dir / 'arm64-qt.conf').read_text())
+            self.assertIn(f'Prefix={target_qt.resolve().as_posix()}', (tool_dir / 'arm64-qt.conf').read_text())
             config = (tool_dir / 'arm64-qt.conf').read_text()
-            self.assertIn(f'Binaries={(target_qt / "bin").as_posix()}', config)
-            self.assertIn(f'LibraryExecutables={(host_qt / "bin").as_posix()}', config)
+            self.assertIn(f'Binaries={(target_qt / "bin").resolve().as_posix()}', config)
+            self.assertIn(f'LibraryExecutables={(host_qt / "bin").resolve().as_posix()}', config)
             self.assertIn(f'--qtconf "{tool_dir / "arm64-qt.conf"}" %*', qtpaths.read_text())
 
     def test_windows_arm64_deployment_restores_target_webengine_process(self):
@@ -207,7 +207,7 @@ class NativePlatformTests(unittest.TestCase):
             with self.assertRaises(ValueError): stop_command(invalid, 'Windows')
         self.assertEqual(architecture('AMD64'), 'x64')
         self.assertEqual(architecture('aarch64'), 'arm64')
-        self.assertEqual(target_architecture('windows'), 'x64')
+        self.assertEqual(target_architecture('windows'), architecture())
 
     def test_windows_arm64_uses_the_native_qt_repository_with_webengine(self):
         self.assertEqual(qt_binary.qt_architecture('windows', 'arm64'), 'win64_msvc2022_arm64')
@@ -255,7 +255,8 @@ class NativePlatformTests(unittest.TestCase):
 
     def test_linux_ci_baseline_matches_the_native_glibc_version(self):
         context = self.context()
-        with patch.object(native.shutil, 'which', return_value='/tool'), \
+        with patch.object(native, 'target_architecture', return_value='x64'), \
+             patch.object(native.shutil, 'which', return_value='/tool'), \
              patch.object(native.os, 'confstr', return_value='glibc 2.39', create=True):
             with self.assertRaisesRegex(RuntimeError, 'Ubuntu 22.04'):
                 native.Backend(context, system='linux').check()
@@ -561,6 +562,7 @@ class NativePlatformTests(unittest.TestCase):
             self.assertTrue((appdir / 'usr/bin/resources/qtwebengine_resources.pak').is_file())
             self.assertEqual(len(list(backend.output.glob('*.AppImage'))), 1)
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows-only short vcpkg workspace')
     def test_windows_short_build_paths_use_real_same_drive_directory(self):
         from scripts.platforms.windows.workspace import short_build_paths
         from scripts.common.filesystem import remove_tree
@@ -603,12 +605,12 @@ class NativePlatformTests(unittest.TestCase):
             (backend.prefix / 'share/Qt6/Qt6Config.cmake').touch()
             (backend.state / 'prepared.json').write_text(json.dumps({'lz4': {
                 'identity': identity(entry, [entry]), 'library_build_type': 'Release'}}))
-            self.assertFalse(native.installed_entry(entry, [entry], Path(directory), 'windows'))
+            self.assertFalse(native.installed_entry(entry, [entry], Path(directory), 'windows', 'x64'))
             info = backend.state / 'installed/vcpkg/info'; info.mkdir(parents=True)
             record = info / ('lz4_1.9.4_' + backend.triplet + '.list'); record.touch()
-            self.assertTrue(native.installed_entry(entry, [entry], Path(directory), 'windows'))
+            self.assertTrue(native.installed_entry(entry, [entry], Path(directory), 'windows', 'x64'))
             record.unlink()
-            self.assertFalse(native.installed_entry(entry, [entry], Path(directory), 'windows'))
+            self.assertFalse(native.installed_entry(entry, [entry], Path(directory), 'windows', 'x64'))
 
     def test_projects_materials_use_the_saved_minimum_core_version(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(native, 'ROOT', Path(directory)):
