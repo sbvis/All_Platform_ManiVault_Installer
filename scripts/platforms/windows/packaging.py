@@ -121,6 +121,7 @@ class WindowsPackaging:
         install_relative = f'{next(iter(payloads))}\\' if is_universal else ''
         installed_executable = install_relative + executable
         shortcut = f'$SMPROGRAMS\\$STARTMENU_FOLDER\\{app_label}.lnk'
+        desktop_shortcut = f'$DESKTOP\\{app_label}.lnk'
         def q(value): return '[==[' + str(value).replace('\\', '/') + ']==]'
         install_commands = [
             "System::Call 'kernel32::IsWow64Process2(p -1, *i .r0, *i .r1)i.r2'",
@@ -138,9 +139,11 @@ class WindowsPackaging:
                 'StrCmp $1 "43620" mv_native_arm64 mv_native_x64',
                 'mv_native_arm64:',
                 f'CreateShortCut "{shortcut}" "$INSTDIR\\arm64\\{executable}"',
+                f'CreateShortCut "{desktop_shortcut}" "$INSTDIR\\arm64\\{executable}"',
                 'Goto mv_native_done',
                 'mv_native_x64:',
                 f'CreateShortCut "{shortcut}" "$INSTDIR\\x64\\{executable}"',
+                f'CreateShortCut "{desktop_shortcut}" "$INSTDIR\\x64\\{executable}"',
                 'mv_native_done:',
             ]
         else:
@@ -153,8 +156,12 @@ class WindowsPackaging:
                     'Abort',
                     'mv_supported_arm64:',
                 ]
-            install_commands.append(f'CreateShortCut "{shortcut}" "$INSTDIR\\{install_relative}{executable}"')
-        uninstall_commands = uninstall_process_commands(executable) + [f'Delete "{shortcut}"']
+            install_commands += [
+                f'CreateShortCut "{shortcut}" "$INSTDIR\\{install_relative}{executable}"',
+                f'CreateShortCut "{desktop_shortcut}" "$INSTDIR\\{install_relative}{executable}"',
+            ]
+        uninstall_commands = uninstall_process_commands(executable) + [
+            f'Delete "{shortcut}"', f'Delete "{desktop_shortcut}"']
         values = {'CPACK_GENERATOR': 'NSIS', 'CPACK_PACKAGE_NAME': self.project.get('Display name', self.profile),
             'CPACK_PACKAGE_DESCRIPTION': package_description,
             'CPACK_PACKAGE_VERSION': self.project['App version'], 'CPACK_PACKAGE_FILE_NAME': name,
@@ -186,9 +193,22 @@ class WindowsPackaging:
             values['CPACK_NSIS_INSTALLED_ICON_NAME'] = installed_icon_name
         if sidebar_path.is_file(): values['CPACK_NSIS_MUI_WELCOMEFINISHPAGE_BITMAP'] = sidebar_path
         if header_path.is_file(): values['CPACK_NSIS_MUI_HEADERIMAGE'] = header_path
-        # A universal installer selects its native payload at install time;
-        # a fixed finish-page path would point to only one architecture.
-        if not is_universal:
+        # A universal installer selects its native payload at install time.
+        # Give its finish-page checkbox a small architecture-aware launcher;
+        # single-architecture setups can launch the app executable directly.
+        if is_universal:
+            launch_script = universal_stage / 'LaunchApplication.cmd'
+            launch_script.write_text(
+                '@echo off\r\n'
+                'if /I "%PROCESSOR_ARCHITECTURE%"=="ARM64" goto mv_arm64\r\n'
+                'if /I "%PROCESSOR_ARCHITEW6432%"=="ARM64" goto mv_arm64\r\n'
+                'start "" "%~dp0x64\\' + executable + '" %*\r\n'
+                'exit /b\r\n'
+                ':mv_arm64\r\n'
+                'start "" "%~dp0arm64\\' + executable + '" %*\r\n',
+                encoding='utf-8')
+            values['CPACK_NSIS_MUI_FINISHPAGE_RUN'] = 'LaunchApplication.cmd'
+        else:
             values['CPACK_NSIS_MUI_FINISHPAGE_RUN'] = executable
         from scripts.platforms.windows.toolchain import nsis
         makensis = nsis()

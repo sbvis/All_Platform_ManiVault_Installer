@@ -420,6 +420,38 @@ class NativePlatformTests(unittest.TestCase):
             config = (backend.build / 'CPackConfig.cmake').read_text()
             self.assertIn('CPACK_NSIS_DISPLAY_NAME', config)
             self.assertIn('[==[Example App]==]', config)
+            self.assertIn('CPACK_NSIS_MUI_FINISHPAGE_RUN', config)
+            self.assertIn('[==[Example App.exe]==]', config)
+            self.assertIn('$DESKTOP\\Example App.lnk', config)
+
+    def test_windows_universal_installer_has_native_shortcuts_and_finish_launcher(self):
+        with tempfile.TemporaryDirectory(prefix='Universal Package With Spaces ') as directory, patch.object(native, 'ROOT', Path(directory)):
+            backend = native.Backend(self.context(), system='windows')
+            stage = backend.build / 'stage'
+            for architecture in ('x64', 'arm64'):
+                payload = stage / architecture
+                payload.mkdir(parents=True)
+                (payload / 'Example App.exe').write_bytes(b'executable')
+
+            observed = {}
+            def run(command, **kwargs):
+                target = backend.build / 'package-output/example_v1.2.3_windows_universal.exe'
+                target.write_bytes(b'installer')
+                launchers = list(backend.build.parent.glob('windows-package-stage-*/LaunchApplication.cmd'))
+                self.assertEqual(len(launchers), 1)
+                observed['launcher'] = launchers[0].read_text()
+
+            artwork = (Path(directory) / 'icon.ico', Path(directory) / 'sidebar.bmp', Path(directory) / 'header.bmp')
+            with patch.object(backend, 'run', side_effect=run), patch.object(backend, 'prepare_windows_artwork', return_value=artwork), patch('scripts.platforms.windows.toolchain.nsis', return_value='makensis.exe'):
+                backend.windows_package({'x64': (stage / 'x64', 'Example App.exe'), 'arm64': (stage / 'arm64', 'Example App.exe')})
+
+            config = (backend.build / 'CPackConfig.cmake').read_text()
+            self.assertIn('[==[LaunchApplication.cmd]==]', config)
+            self.assertIn('$DESKTOP\\Example App.lnk', config)
+            launcher = observed['launcher']
+            self.assertIn('PROCESSOR_ARCHITEW6432', launcher)
+            self.assertIn('arm64\\Example App.exe', launcher)
+            self.assertIn('x64\\Example App.exe', launcher)
 
     def test_windows_package_preflights_all_requested_architectures(self):
         with tempfile.TemporaryDirectory(prefix='Universal Package Preflight ') as directory, patch.object(native, 'ROOT', Path(directory)):

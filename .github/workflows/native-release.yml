@@ -94,6 +94,21 @@ jobs:
       - name: Compile pinned dependencies on this native host
         if: github.event_name != 'workflow_dispatch'
         run: python scripts/installer_engine.py dependencies cytosplore-viewer-2026 --dependency-mode if-missing --jobs 2 ${{ matrix.architecture && format('--architecture {0}', matrix.architecture) || '' }}
+      - name: Collect Windows short-path build logs
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $driveRoot = [System.IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)
+          $shortWorkspace = Join-Path $driveRoot '.mv'
+          $destination = Join-Path $env:GITHUB_WORKSPACE '.installer_runtime/ci-vcpkg-logs'
+          if (Test-Path -LiteralPath $shortWorkspace) {
+            Get-ChildItem -LiteralPath $shortWorkspace -Recurse -File -Filter '*.log' | ForEach-Object {
+              $relative = $_.FullName.Substring($shortWorkspace.Length).TrimStart('\')
+              $target = Join-Path $destination $relative
+              New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+              Copy-Item -LiteralPath $_.FullName -Destination $target -Force
+            }
+          }
       - name: Build and package selected project
         if: github.event_name == 'workflow_dispatch' && (runner.os != 'Windows' || matrix.architecture == 'x64')
         shell: python
@@ -115,6 +130,7 @@ jobs:
           name: logs-${{ runner.os }}-${{ matrix.architecture || runner.arch }}
           path: |
             installer_database/local/run_output/*
+            .installer_runtime/ci-vcpkg-logs/**/*.log
             libraries/.tools/vcpkg/buildtrees/**/*.log
             .vcpkg-work-short-*/b/**/*.log
           include-hidden-files: true

@@ -166,6 +166,8 @@ vcpkg/downloads/
 /.vcpkg-work-short-*/
 /libraries/.vcpkg-work-short-*/
 /.mvb-windows-x64/
+# Short Windows native build workspaces and any checkout-local equivalent.
+.mv/
 
 # Additional native build artifacts and local compiler state
 cmake-build-*/

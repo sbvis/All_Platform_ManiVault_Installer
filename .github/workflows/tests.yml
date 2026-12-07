@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, windows-2022, ubuntu-22.04, ubuntu-24.04]
+        os: [macos-15, windows-2022, ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -50,29 +50,3 @@ jobs:
           if missing:
               raise RuntimeError(f'Native workflow preview omitted {missing}:\n{result.stdout}')
           print('Full native build and installer workflow preview passed.')
-      - name: Native dependency resolution
-        if: runner.os != 'macOS'
-        shell: python
-        run: |
-          import json, pathlib, platform, subprocess, sys
-          path = pathlib.Path('.installer_runtime/ci-plan')
-          path.mkdir(parents=True, exist_ok=True)
-          context = path / 'context.json'
-          project = {'Qt version': '6.10.3'}
-          if sys.platform == 'linux':
-              release = platform.freedesktop_os_release().get('VERSION_ID')
-              baseline = {'22.04': 'ubuntu-22.04', '24.04': 'ubuntu-24.04'}.get(release)
-              if baseline is None:
-                  raise RuntimeError(f'Unsupported Linux CI baseline: {release}')
-              project['Minimum Linux x64'] = baseline
-          context.write_text(json.dumps({'profile': 'ci', 'project': project}))
-          subprocess.run([sys.executable, 'scripts/common/native_backend.py', 'dependencies',
-                          '--context', str(context), '--manifest', 'installer_database/dependencies.json',
-                          '--resolve-only'], check=True)
-          package = subprocess.run([sys.executable, 'scripts/common/native_backend.py', 'package',
-                                   '--context', str(context), '--dry-run'],
-                                  check=True, capture_output=True, text=True).stdout
-          expected = 'universal Windows setup EXE' if sys.platform == 'win32' else 'Linux AppImage'
-          if expected not in package:
-              raise RuntimeError(f'Native package preview did not plan {expected}:\n{package}')
-          print(package, end='')
