@@ -159,6 +159,24 @@ def repos_for(profile: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(selected, key=lambda r: (group_order[val(r, "Group").lower()], int(r.get("Order") or 0), val(r, "Repository")))
 
 
+def repository_access_guidance(name: str, url: str, detail: str) -> str | None:
+    """Turn GitHub's non-interactive auth failure into actionable clone guidance."""
+    lower = detail.lower()
+    auth_failure = any(phrase in lower for phrase in (
+        "could not read username", "terminal prompts disabled", "authentication failed",
+        "repository not found", "requested url returned error: 401", "requested url returned error: 403",
+    ))
+    if not auth_failure:
+        return None
+    return (
+        f"Cannot access repository {name} at {url}. It may be private, renamed, or unavailable to this account. "
+        "If it is private, grant this GitHub account access and configure Git authentication with the OS credential "
+        "store/Git Credential Manager, or run `gh auth login` followed by `gh auth setup-git`. "
+        "If it should be public, verify the repository URL and visibility. Studio uses Git's configured credential "
+        "helper and does not store GitHub passwords or tokens."
+    )
+
+
 
 def sync_repositories(
     profile: str,
@@ -186,10 +204,22 @@ def sync_repositories(
                 )
 
             emit(f"Cloning {name} ({ref}) from {url}", flush=True)
-            run_logged(
-                ["git", "clone", "--no-checkout", url, str(folder)],
-                cwd=ROOT, env=None, logs=logs, stage=f"clone {name}",
-            )
+            clone_env = os.environ.copy()
+            # Never wait for terminal input from the UI; credential helpers
+            # still run, and failures can be reported with repository context.
+            clone_env["GIT_TERMINAL_PROMPT"] = "0"
+            try:
+                run_logged(
+                    ["git", "clone", "--no-checkout", url, str(folder)],
+                    cwd=ROOT, env=clone_env, logs=logs, stage=f"clone {name}",
+                )
+            except RuntimeError as exc:
+                guidance = repository_access_guidance(name, url, str(exc))
+                if guidance is None:
+                    raise
+                emit(f"ERROR: {guidance}", flush=True)
+                logs.append(("ERROR", f"clone {name}", guidance))
+                raise RuntimeError(guidance) from exc
             newly_cloned = True
         else:
             head = subprocess.run(
