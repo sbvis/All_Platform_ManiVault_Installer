@@ -596,18 +596,67 @@ class NativePlatformTests(unittest.TestCase):
             (stage / 'Example App.exe').write_bytes(b'executable')
             def run(command, **kwargs):
                 self.assertEqual(command[0], 'cpack')
-                target = backend.build / 'package-output/example_v1.2.3_windows_x64.exe'
+                config = Path(command[command.index('--config') + 1]).read_text()
+                cpack_directory = Path(config.split('set(CPACK_PACKAGE_DIRECTORY [==[', 1)[1].split(']==]', 1)[0])
+                target = cpack_directory / 'example_v1.2.3_windows_x64.exe'
                 target.write_bytes(b'installer')
             artwork = (Path(directory) / 'icon.ico', Path(directory) / 'sidebar.bmp', Path(directory) / 'header.bmp')
             with patch.object(backend, 'run', side_effect=run), patch.object(backend, 'prepare_windows_artwork', return_value=artwork), patch('scripts.platforms.windows.toolchain.nsis', return_value='makensis.exe'):
                 backend.windows_package(stage, 'Example App.exe')
             self.assertEqual((backend.output / 'example_v1.2.3_windows_x64.exe').read_bytes(), b'installer')
             config = (backend.build / 'CPackConfig.cmake').read_text()
+            cpack_directory = Path(config.split('set(CPACK_PACKAGE_DIRECTORY [==[', 1)[1].split(']==]', 1)[0])
+            self.assertNotEqual(cpack_directory, backend.build / 'package-output')
+            self.assertFalse(cpack_directory.exists(), 'temporary CPack staging directory should be cleaned after packaging')
+            if os.name == 'nt':
+                staged_asset = cpack_directory / '_CPack_Packages/NSIS/example_v1.2.3_windows_x64/Customization/assets/Brainscapes.png'
+                self.assertLess(len(str(staged_asset)), 260, 'NSIS source path must stay below MAX_PATH')
             self.assertIn('CPACK_NSIS_DISPLAY_NAME', config)
             self.assertIn('[==[Example App]==]', config)
             self.assertIn('CPACK_NSIS_MUI_FINISHPAGE_RUN', config)
             self.assertIn('[==[Example App.exe]==]', config)
             self.assertIn('$DESKTOP/Example App.lnk', config)
+
+    def test_jupyter_python_runtime_is_staged_with_its_license(self):
+        with tempfile.TemporaryDirectory(prefix='Jupyter Python Runtime ') as directory:
+            root = Path(directory)
+            runtime = root / 'python'
+            stage = root / 'stage'
+            plugin = stage / 'PluginDependencies/JupyterLauncher/bin/JupyterPlugin312_p0.6.2_c1.5.0.dll'
+            runtime.mkdir()
+            plugin.parent.mkdir(parents=True)
+            (runtime / 'python312.dll').write_bytes(b'python-runtime')
+            (runtime / 'LICENSE.txt').write_text('Python Software Foundation License')
+            plugin.write_bytes(b'plugin')
+
+            staged = native.stage_jupyter_python_runtime(stage, runtime)
+
+            self.assertEqual(staged, [stage / 'python312.dll'])
+            self.assertEqual((stage / 'python312.dll').read_bytes(), b'python-runtime')
+            self.assertEqual(
+                (stage / 'licenses/Python-3.12/LICENSE.txt').read_text(),
+                'Python Software Foundation License',
+            )
+
+    def test_windows_runtime_scan_searches_nested_plugin_folders(self):
+        with tempfile.TemporaryDirectory(prefix='Windows Runtime Scan ') as directory, patch.object(native, 'ROOT', Path(directory)):
+            backend = native.Backend(self.context(), system='windows')
+            stage = backend.build / 'stage'
+            plugin_dirs = [stage / 'Plugins', stage / 'PluginDependencies/JupyterLauncher/bin']
+            for folder in plugin_dirs:
+                folder.mkdir(parents=True)
+                (folder / 'fixture.dll').write_bytes(b'fixture')
+
+            with patch.object(backend, 'run') as run:
+                backend.runtime_dependencies(stage, 'Example App.exe')
+
+            script = (backend.build / 'deploy-runtime.cmake').read_text()
+            self.assertIn('if(POLICY CMP0207)', script)
+            self.assertIn('cmake_policy(SET CMP0207 NEW)', script)
+            for folder in plugin_dirs:
+                self.assertIn(folder.as_posix(), script)
+            self.assertIn(Path(sys.base_prefix).as_posix(), script)
+            run.assert_called_once()
 
     def test_windows_universal_installer_has_native_shortcuts_and_finish_launcher(self):
         with tempfile.TemporaryDirectory(prefix='Universal Package With Spaces ') as directory, patch.object(native, 'ROOT', Path(directory)):
@@ -620,7 +669,9 @@ class NativePlatformTests(unittest.TestCase):
 
             observed = {}
             def run(command, **kwargs):
-                target = backend.build / 'package-output/example_v1.2.3_windows_universal.exe'
+                config = Path(command[command.index('--config') + 1]).read_text()
+                cpack_directory = Path(config.split('set(CPACK_PACKAGE_DIRECTORY [==[', 1)[1].split(']==]', 1)[0])
+                target = cpack_directory / 'example_v1.2.3_windows_universal.exe'
                 target.write_bytes(b'installer')
                 launchers = list(backend.build.parent.glob('windows-package-stage-*/LaunchApplication.cmd'))
                 self.assertEqual(len(launchers), 1)
@@ -633,6 +684,10 @@ class NativePlatformTests(unittest.TestCase):
             config = (backend.build / 'CPackConfig.cmake').read_text()
             self.assertIn('[==[LaunchApplication.cmd]==]', config)
             self.assertIn('$DESKTOP/Example App.lnk', config)
+            cpack_directory = Path(config.split('set(CPACK_PACKAGE_DIRECTORY [==[', 1)[1].split(']==]', 1)[0])
+            if os.name == 'nt':
+                staged_asset = cpack_directory / '_CPack_Packages/NSIS/example_v1.2.3_windows_universal/x64/Customization/assets/Brainscapes.png'
+                self.assertLess(len(str(staged_asset)), 260, 'universal NSIS source path must stay below MAX_PATH')
             launcher = observed['launcher']
             self.assertIn('PROCESSOR_ARCHITEW6432', launcher)
             self.assertIn('arm64\\Example App.exe', launcher)

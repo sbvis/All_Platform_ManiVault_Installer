@@ -70,6 +70,44 @@ class ProjectConfigurationTests(unittest.TestCase):
                 self.assertEqual(core[0]["Repository"], "core")
                 self.assertEqual(core[0]["Ref"], project["Core ref"])
 
+    def test_every_project_has_profile_scoped_customization_and_os_materials(self):
+        projects = {row["Profile ID"]: row for row in load_records("projects.json")}
+        materials = load_records("installer_assets.json")
+        material_rows = {row["Profile ID"]: row for row in materials}
+        self.assertEqual(set(material_rows), set(projects))
+
+        for profile, project in projects.items():
+            with self.subTest(profile=profile):
+                row = material_rows[profile]
+                root = ROOT / "installer_materials" / "projects" / profile
+                self.assertEqual(
+                    Path(row["Installer materials root"]),
+                    Path("installer_materials") / "projects" / profile,
+                )
+                self.assertIn(str(project.get("Customization folder", "")).lower(), {"true", "false"})
+
+                for key in ("Projects JSON", "App JSON", "Assets directory", "License directory"):
+                    configured = Path(row[key])
+                    self.assertTrue(configured.is_relative_to(Path("installer_materials") / "projects" / profile))
+                    self.assertTrue((ROOT / configured).exists(), f"{profile} has missing {key}: {configured}")
+
+                for folder in ("linux", "macos", "windows"):
+                    platform_folder = root / folder
+                    self.assertTrue(platform_folder.is_dir(), f"{profile} is missing {folder}/ materials")
+                    self.assertTrue(any(platform_folder.rglob("*.*")), f"{profile}/{folder} is empty")
+
+                for key in (
+                    "App icon", "DMG background", "Main folder icon", "Linux icon",
+                    "Windows icon", "Windows installer background",
+                ):
+                    configured = Path(row[key])
+                    self.assertTrue(configured.is_relative_to(Path("installer_materials") / "projects" / profile))
+                    self.assertTrue((ROOT / configured).is_file(), f"{profile} has missing {key}: {configured}")
+
+                icons = Path(row["Folder icons directory"])
+                self.assertTrue(icons.is_relative_to(Path("installer_materials") / "projects" / profile))
+                self.assertTrue((ROOT / icons).is_dir(), f"{profile} has no macOS folder icon set")
+
 
 if __name__ == "__main__":
     unittest.main()

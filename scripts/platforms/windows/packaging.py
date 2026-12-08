@@ -3,6 +3,7 @@ from pathlib import Path
 import base64
 import shutil
 import subprocess
+import tempfile
 import uuid
 from scripts.common.filesystem import remove_tree
 from scripts.common.packaging import publish_installer
@@ -213,13 +214,24 @@ class WindowsPackaging:
         from scripts.platforms.windows.toolchain import nsis
         makensis = nsis()
         values['CPACK_NSIS_EXECUTABLE'] = makensis
-        text = '\n'.join('set(' + key + ' ' + q(value) + ')' for key, value in values.items())
-        text += '\nset(CPACK_INSTALLED_DIRECTORIES ' + q(universal_stage) + ' "/")\n'
-        config.write_text(text)
         artifact = package_output / (name + '.exe')
         artifact.unlink(missing_ok=True)
-        self.run(['cpack', '--config', config, '-G', 'NSIS'])
-        if not artifact.is_file(): raise RuntimeError('Windows packaging produced no installer.')
+        # NSIS (including the current CPack integration) still opens staged
+        # payload files through MAX_PATH-limited Win32 APIs. The normal CPack
+        # location adds `_CPack_Packages/NSIS/<package-name>` to the project
+        # build path and can push otherwise ordinary assets over 260 chars.
+        # Keep CPack's working tree in the user's short temporary directory;
+        # the completed installer is moved back into package-output below.
+        with tempfile.TemporaryDirectory(prefix='mvcp-') as package_work:
+            cpack_directory = Path(package_work)
+            values['CPACK_PACKAGE_DIRECTORY'] = cpack_directory
+            text = '\n'.join('set(' + key + ' ' + q(value) + ')' for key, value in values.items())
+            text += '\nset(CPACK_INSTALLED_DIRECTORIES ' + q(universal_stage) + ' "/")\n'
+            config.write_text(text)
+            cpack_artifact = cpack_directory / artifact.name
+            self.run(['cpack', '--config', config, '-G', 'NSIS'])
+            if not cpack_artifact.is_file(): raise RuntimeError('Windows packaging produced no installer.')
+            shutil.move(str(cpack_artifact), str(artifact))
 
         publish_installer(artifact, self.output / artifact.name)
         remove_tree(universal_stage)

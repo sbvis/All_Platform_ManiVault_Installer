@@ -62,6 +62,41 @@ def rename_staged_executable(source: Path, target: Path) -> Path:
     return target
 
 
+def stage_jupyter_python_runtime(stage: Path, python_root: Path | None = None) -> list[Path]:
+    """Bundle the matching CPython DLL required to load Windows Jupyter plugins."""
+    versions = sorted({
+        match.group(1)
+        for plugin in stage.rglob("JupyterPlugin*.dll")
+        if (match := re.fullmatch(r"JupyterPlugin(\d{2,3})(?:[_-].*)?\.dll", plugin.name, re.IGNORECASE))
+    })
+    if not versions:
+        return []
+
+    runtime_root = Path(python_root or sys.base_prefix)
+    staged = []
+    for digits in versions:
+        dll_name = f"python{digits}.dll"
+        source = runtime_root / dll_name
+        if not source.is_file():
+            raise RuntimeError(
+                f"The packaged JupyterPlugin{digits} requires {dll_name}, but it was not found beside the "
+                f"build Python runtime ({source}). Build and package with the same Python {digits[0]}.{digits[1:]} runtime."
+            )
+        destination = stage / dll_name
+        if source.resolve() != destination.resolve():
+            shutil.copy2(source, destination)
+
+        license_source = runtime_root / "LICENSE.txt"
+        if not license_source.is_file():
+            raise RuntimeError(f"Cannot package {dll_name}: its Python runtime license is missing at {license_source}.")
+        version = f"{digits[0]}.{digits[1:]}"
+        license_destination = stage / "licenses" / f"Python-{version}" / "LICENSE.txt"
+        license_destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(license_source, license_destination)
+        staged.append(destination)
+    return staged
+
+
 def removable_packages(installed: Path, triplet: str, ports: list[str]):
     """Keep secondary packages still required by unrelated installed packages."""
     from email.parser import Parser
@@ -860,6 +895,8 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                 shutil.copytree(source, destination, dirs_exist_ok=True)
 
     def runtime_dependencies(self, stage: Path, executable: str):
+        if self.system == 'windows':
+            stage_jupyter_python_runtime(stage)
         script = self.build / 'deploy-runtime.cmake'
         libraries = sorted(str(p).replace('\\', '/') for p in stage.rglob('*') if p.suffix.lower() in {'.dll', '.so'} or '.so.' in p.name)
         def quote(value): return '[==[' + str(value).replace('\\', '/') + ']==]'
@@ -878,6 +915,15 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                         *(path / 'bin' for path in mapped_runtime_prefixes)]
         if self.system != 'windows':
             runtime_dirs.insert(3, self.qt_prefix / 'lib')
+        else:
+            # Windows plugins can depend on sibling DLLs in nested plugin
+            # folders; GET_RUNTIME_DEPENDENCIES does not search those
+            # recursively from the stage root.
+            runtime_dirs.extend(path.parent for path in stage.rglob('*.dll'))
+            runtime_dirs.extend([Path(sys.base_prefix), Path(sys.executable).parent])
+        runtime_dirs = list(dict.fromkeys(Path(path) for path in runtime_dirs))
+        policy = 'if(POLICY CMP0207)\n cmake_policy(SET CMP0207 NEW)\nendif()\n'
+        text = policy + text
         text += '\n DIRECTORIES ' + ' '.join(quote(p) for p in runtime_dirs)
         pre_excludes = ['api-ms-.*', 'ext-ms-.*', '^libc\\\\.so.*', '^libm\\\\.so.*',
                         '^libpthread.*', '^libdl.*', '^librt.*', '^ld-linux.*']
