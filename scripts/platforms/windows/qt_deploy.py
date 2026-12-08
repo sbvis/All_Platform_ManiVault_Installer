@@ -18,7 +18,11 @@ def arm64_deployment_tools(build: Path, target_qt: Path, host_qt: Path) -> tuple
     qt_conf.write_text(
         '[Paths]\n'
         f'Prefix={target_qt.resolve().as_posix()}\n'
-        f'Binaries={(target_qt / "bin").resolve().as_posix()}\n'
+        # windeployqt is a host executable. It invokes Qt tools such as
+        # lrelease while deploying translations, so Binaries must resolve to
+        # the host kit too; target DLLs/plugins still come from Prefix and the
+        # target-specific paths below.
+        f'Binaries={(host_qt / "bin").resolve().as_posix()}\n'
         f'LibraryExecutables={(host_qt / "bin").resolve().as_posix()}\n'
         'Libraries=lib\n'
         'Plugins=plugins\n'

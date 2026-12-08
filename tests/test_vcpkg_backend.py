@@ -35,7 +35,8 @@ class VcpkgBackendTests(unittest.TestCase):
                            'KEEP_ME': 'preserved'}
             discovered_tools = [str(path) + '\n' for path in (developer, compiler, compilerxx, linker, sdk)]
             with patch.object(backend.sys, 'platform', 'darwin'), \
-                 patch.object(backend.subprocess, 'check_output', side_effect=discovered_tools):
+                 patch.object(backend.subprocess, 'check_output', side_effect=discovered_tools), \
+                 patch.object(backend.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)):
                 result = backend.macos_compiler_environment(environment)
             self.assertEqual(result['DEVELOPER_DIR'], str(developer))
             self.assertEqual(result['CC'], str(compiler))
@@ -52,6 +53,33 @@ class VcpkgBackendTests(unittest.TestCase):
              patch.object(backend.subprocess, 'check_output', side_effect=FileNotFoundError('xcrun')):
             with self.assertRaisesRegex(RuntimeError, 'Install or select Xcode Command Line Tools'):
                 backend.macos_compiler_environment({})
+
+    def test_macos_compiler_falls_back_to_an_installed_link_compatible_xcode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            broken = root / 'CommandLineTools'; broken.mkdir()
+            working = root / 'Xcode.app/Contents/Developer'; working.mkdir(parents=True)
+            paths = []
+            for label in ('clang', 'clang++', 'ld', 'MacOSX.sdk'):
+                path = root / label
+                if label.endswith('.sdk'):
+                    path.mkdir()
+                else:
+                    path.touch()
+                paths.append(str(path) + '\n')
+
+            def probe(command, **kwargs):
+                if kwargs['env']['DEVELOPER_DIR'] == str(broken):
+                    raise subprocess.CalledProcessError(1, command, stderr='unknown SDK architecture')
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.object(backend.sys, 'platform', 'darwin'), \
+                 patch.object(backend.Path, 'glob', return_value=[working]), \
+                 patch.object(backend.subprocess, 'check_output',
+                              side_effect=[str(working) + '\n', *paths, *paths]), \
+                 patch.object(backend.subprocess, 'run', side_effect=probe):
+                result = backend.macos_compiler_environment({'DEVELOPER_DIR': str(broken)})
+            self.assertEqual(result['DEVELOPER_DIR'], str(working))
 
     def test_arm64_qt_host_tools_use_the_small_pinned_x64_base_kit(self):
         with tempfile.TemporaryDirectory() as directory:

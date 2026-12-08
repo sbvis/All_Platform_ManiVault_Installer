@@ -156,6 +156,31 @@ class NativePlatformTests(unittest.TestCase):
             items = json.loads(manifest.read_text())['dependencies']
         self.assertNotIn('vulkan-sdk', {item['name'] for item in items})
 
+    def test_macos_dependency_environment_uses_managed_vulkan_sdk(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(installer_engine, 'host', return_value='macos'), \
+             patch.object(installer_engine, 'ROOT', Path(directory)), \
+             patch.object(installer_engine, 'run_logged') as run:
+            manifest = Path(directory) / 'dependencies.json'
+            manifest.write_text(json.dumps({'dependencies': []}))
+            installer_engine.install_dependencies(manifest, {'Profile ID': 'workspace'}, 'if-missing', [])
+        env = run.call_args.kwargs['env']
+        self.assertEqual(env['VULKAN_SDK_VERSION'], '1.4.350.0')
+        self.assertEqual(env['VULKAN_SDK'], str(Path(directory) / 'libraries/vulkan/1.4.350.0/macOS'))
+
+    def test_macos_project_build_receives_normalized_apple_toolchain(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(installer_engine, 'host', return_value='macos'), \
+             patch('scripts.common.dependencies.vcpkg_backend.macos_compiler_environment',
+                   return_value={**os.environ, 'SDKROOT': 'selected-sdk', 'CC': 'selected-clang'}) as normalize, \
+             patch.object(installer_engine, 'run_logged') as run:
+            env_file = Path(directory) / 'project.env'
+            env_file.write_text('')
+            installer_engine.build_project(env_file, True, [])
+        normalize.assert_called_once()
+        self.assertEqual(run.call_args.kwargs['env']['SDKROOT'], 'selected-sdk')
+        self.assertEqual(run.call_args.kwargs['env']['CC'], 'selected-clang')
+
     def test_windows_backend_allows_unselected_architecture_for_dependencies_only(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(native, 'ROOT', Path(directory)):
             context = self.context()
@@ -174,11 +199,12 @@ class NativePlatformTests(unittest.TestCase):
             (host_qt / 'bin').mkdir(parents=True)
             for name in ('windeployqt.exe', 'qtpaths.exe'):
                 (host_qt / 'bin' / name).touch()
+            (host_qt / 'bin' / 'lrelease.exe').touch()
             deploy, qtpaths, tool_dir = arm64_deployment_tools(root / 'build', target_qt, host_qt)
             self.assertEqual(deploy, host_qt / 'bin/windeployqt.exe')
             self.assertIn(f'Prefix={target_qt.resolve().as_posix()}', (tool_dir / 'arm64-qt.conf').read_text())
             config = (tool_dir / 'arm64-qt.conf').read_text()
-            self.assertIn(f'Binaries={(target_qt / "bin").resolve().as_posix()}', config)
+            self.assertIn(f'Binaries={(host_qt / "bin").resolve().as_posix()}', config)
             self.assertIn(f'LibraryExecutables={(host_qt / "bin").resolve().as_posix()}', config)
             self.assertIn(f'--qtconf "{tool_dir / "arm64-qt.conf"}" %*', qtpaths.read_text())
 

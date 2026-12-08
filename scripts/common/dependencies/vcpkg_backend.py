@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
@@ -28,61 +29,87 @@ def run(command, **kwargs):
 
 
 def macos_compiler_environment(environment: dict[str, str]) -> dict[str, str]:
-    """Pin every macOS build to one selected Apple compiler, linker and SDK."""
+    """Select one Apple toolchain that can compile and link the universal target."""
     if sys.platform != 'darwin':
         return environment
-    resolved = environment.copy()
-    developer_dir = resolved.get('DEVELOPER_DIR', '').strip()
-    if not developer_dir:
-        try:
-            developer_dir = subprocess.check_output(
-                ['xcode-select', '-p'], text=True, stderr=subprocess.STDOUT
-            ).strip()
-        except (OSError, subprocess.CalledProcessError) as exc:
-            detail = getattr(exc, 'output', None)
-            detail = detail.decode(errors='replace') if isinstance(detail, bytes) else str(detail or exc)
-            raise RuntimeError(
-                "Apple's active developer directory could not be resolved with xcode-select -p. "
-                'Install or select Xcode Command Line Tools, then run xcode-select --install. '
-                f'Detail: {detail.strip()[-1200:]}'
-            ) from None
-    if not developer_dir or not Path(developer_dir).is_dir():
-        raise RuntimeError(f"Apple's active developer directory is missing or invalid: {developer_dir or '(empty)'}. Select a valid Xcode/Command Line Tools installation.")
-    resolved['DEVELOPER_DIR'] = developer_dir
+    requested = environment.get('DEVELOPER_DIR', '').strip()
+    candidates: list[str] = []
+    if requested:
+        candidates.append(requested)
+    try:
+        selected = subprocess.check_output(
+            ['xcode-select', '-p'], text=True, stderr=subprocess.STDOUT
+        ).strip()
+        if selected and selected not in candidates:
+            candidates.append(selected)
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    # macOS images and developer workstations can retain a broken or older
+    # active Command Line Tools selection alongside a valid full Xcode. Probe
+    # installed Xcodes without changing the machine-wide xcode-select setting.
+    candidates.extend(str(path) for path in sorted(
+        Path('/Applications').glob('Xcode*.app/Contents/Developer'), reverse=True
+    ) if str(path) not in candidates)
+    command_line_tools = '/Library/Developer/CommandLineTools'
+    if command_line_tools not in candidates:
+        candidates.append(command_line_tools)
+
     commands = {
         'CC': ['xcrun', '--find', 'clang'],
         'CXX': ['xcrun', '--find', 'clang++'],
         'LD': ['xcrun', '--find', 'ld'],
         'SDKROOT': ['xcrun', '--sdk', 'macosx', '--show-sdk-path'],
     }
-    for variable, command in commands.items():
+    failures: list[str] = []
+    for developer_dir in dict.fromkeys(candidates):
+        if not Path(developer_dir).is_dir():
+            failures.append(f'{developer_dir}: developer directory is missing')
+            continue
+        resolved = environment.copy()
+        resolved['DEVELOPER_DIR'] = developer_dir
         try:
-            value = subprocess.check_output(command, text=True, stderr=subprocess.STDOUT,
-                                            env=resolved).strip()
-        except (OSError, subprocess.CalledProcessError) as exc:
-            detail = getattr(exc, 'output', None)
-            detail = detail.decode(errors='replace') if isinstance(detail, bytes) else str(detail or exc)
-            raise RuntimeError(
-                f"Apple's active compiler/SDK could not be resolved with {' '.join(command)}. "
-                'Install or select Xcode Command Line Tools, then run xcode-select --install. '
-                f'Detail: {detail.strip()[-1200:]}'
-            ) from None
-        if not value or (variable != 'SDKROOT' and not Path(value).is_file()) or (variable == 'SDKROOT' and not Path(value).is_dir()):
-            raise RuntimeError(f"Apple's active {variable} is missing or invalid: {value or '(empty)'}. Select a valid Xcode/Command Line Tools installation.")
-        resolved[variable] = value
-    # Managed universal dependency builds own their target flags. Carrying
-    # shell-level arch/sysroot flags into vcpkg's compiler probe can make
-    # CMake reject an otherwise valid active Apple compiler on another Mac.
-    for variable in ('CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS'):
-        resolved.pop(variable, None)
-    resolved['CMAKE_OSX_SYSROOT'] = resolved['SDKROOT']
-    print(
-        "Using one Apple toolchain: "
-        f"developer={resolved['DEVELOPER_DIR']}; CC={resolved['CC']}; "
-        f"CXX={resolved['CXX']}; LD={resolved['LD']}; SDK={resolved['SDKROOT']}",
-        flush=True,
+            for variable, command in commands.items():
+                value = subprocess.check_output(command, text=True, stderr=subprocess.STDOUT,
+                                                env=resolved).strip()
+                valid_path = Path(value).is_file() if variable != 'SDKROOT' else Path(value).is_dir()
+                if not value or not valid_path:
+                    raise RuntimeError(f'{variable} path is missing or invalid: {value or "(empty)"}')
+                resolved[variable] = value
+            # Never mix stale shell flags with the selected Xcode's SDK.
+            for variable in ('CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS'):
+                resolved.pop(variable, None)
+            resolved['CMAKE_OSX_SYSROOT'] = resolved['SDKROOT']
+            with tempfile.TemporaryDirectory(prefix='manivault-apple-toolchain-') as temporary:
+                root = Path(temporary)
+                checks = [('CC', 'int main(void) { return 0; }\n', 'compiler-check.c'),
+                          ('CXX', 'int main() { return 0; }\n', 'compiler-check.cpp')]
+                flags = ['-arch', 'x86_64', '-arch', 'arm64', '-isysroot', resolved['SDKROOT'],
+                         '-mmacosx-version-min=12.0']
+                for variable, source, filename in checks:
+                    source_path = root / filename
+                    source_path.write_text(source, encoding='utf-8')
+                    subprocess.run([resolved[variable], *flags, str(source_path), '-o',
+                                    str(root / (filename + '.out'))], env=resolved, check=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
+            detail = getattr(exc, 'stderr', None) or getattr(exc, 'output', None) or str(exc)
+            if isinstance(detail, bytes):
+                detail = detail.decode(errors='replace')
+            failures.append(f'{developer_dir}: {str(detail).strip()[-1000:]}')
+            continue
+        print(
+            "Using one Apple toolchain: "
+            f"developer={resolved['DEVELOPER_DIR']}; CC={resolved['CC']}; "
+            f"CXX={resolved['CXX']}; LD={resolved['LD']}; SDK={resolved['SDKROOT']}",
+            flush=True,
+        )
+        return resolved
+    detail = '\n'.join(failures) or 'No Xcode or Command Line Tools installations were found.'
+    raise RuntimeError(
+        'No installed Apple toolchain can compile and link both x86_64 and arm64 for the required macOS target. '
+        'Install or select Xcode Command Line Tools, or select a matching full Xcode with xcode-select. '
+        'Checked toolchains:\n' + detail
     )
-    return resolved
 
 
 def bootstrap(libraries: Path) -> Path:

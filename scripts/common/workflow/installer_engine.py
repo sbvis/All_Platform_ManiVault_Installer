@@ -721,6 +721,15 @@ def install_dependencies(dependency_path: Path, project: dict[str, Any], mode: s
     env["LIBRARIES_ROOT"] = str(ROOT / "libraries")
     manifest_entries = json.loads(dependency_path.read_text())["dependencies"]
     if host() == "macos":
+        vulkan_version = val(project, "Vulkan SDK version", "1.4.350.0")
+        vulkan_directory = val(project, "Vulkan SDK directory") or os.environ.get("VULKAN_SDK", "")
+        env["VULKAN_SDK_VERSION"] = vulkan_version
+        env["VULKAN_SDK"] = str(absolute(
+            vulkan_directory,
+            ROOT / "libraries" / "vulkan" / vulkan_version / "macOS",
+        ))
+        from scripts.common.dependencies.vcpkg_backend import macos_compiler_environment
+        env = macos_compiler_environment(env)
         run_logged(["bash", str(SCRIPTS / "platforms/macos/dependencies/check_host.sh")], cwd=ROOT, env=env, logs=logs, stage="dependency prerequisites")
     if not selected and val(project, "Profile ID") != "workspace":
         config = open_database_store(DB, include_history=False)
@@ -775,6 +784,9 @@ def install_dependencies(dependency_path: Path, project: dict[str, Any], mode: s
 
 def build_project(env_file: Path, skip_clean: bool, logs: list[tuple[str, str, str]], *, dry_run: bool = False) -> None:
     env = os.environ.copy()
+    if host() == "macos":
+        from scripts.common.dependencies.vcpkg_backend import macos_compiler_environment
+        env = macos_compiler_environment(env)
     if dry_run:
         env["DRY_RUN"] = "true"
 
