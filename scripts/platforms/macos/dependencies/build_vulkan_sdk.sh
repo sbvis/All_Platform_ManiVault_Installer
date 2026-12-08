@@ -29,7 +29,12 @@ fi
 
 mkdir -p "$(dirname "$ARCHIVE")" "$TEMP_ROOT" "$SDK_ROOT"
 if [[ ! -f "$ARCHIVE" ]]; then
-  curl --fail --location --retry 5 --retry-all-errors --continue-at - \
+  # LunarG's SDK is a prebuilt archive, but a stalled mirror must not leave
+  # the dependency stage waiting indefinitely. Resume partial downloads while
+  # bounding connection, low-speed, and per-attempt total time.
+  curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 \
+    --connect-timeout 30 --speed-limit 1024 --speed-time 120 --max-time 1800 \
+    --continue-at - \
     "https://sdk.lunarg.com/sdk/download/$VERSION/mac/vulkansdk-macos-$VERSION.zip" \
     --output "$ARCHIVE"
 fi

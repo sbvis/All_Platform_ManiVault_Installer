@@ -134,6 +134,12 @@ class NativePlatformTests(unittest.TestCase):
         self.assertFalse(native.selected_entries([sdk], system='windows'))
         self.assertEqual(native.selected_entries([sdk], system='macos'), [sdk])
 
+    def test_vulkan_sdk_archive_download_has_stall_and_total_time_bounds(self):
+        script = (ROOT / 'scripts/platforms/macos/dependencies/build_vulkan_sdk.sh').read_text(encoding='utf-8')
+        for option in ('--connect-timeout 30', '--speed-limit 1024', '--speed-time 120', '--max-time 1800'):
+            with self.subTest(option=option):
+                self.assertIn(option, script)
+
     def test_macos_vulkan_consumers_use_cmake_findvulkan_from_sdk_environment(self):
         consumers = [
             ROOT / 'scripts/platforms/macos/dependencies/build_hdilibvulkan.sh',
