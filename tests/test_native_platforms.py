@@ -166,7 +166,7 @@ class NativePlatformTests(unittest.TestCase):
             installer_engine.install_dependencies(manifest, {'Profile ID': 'workspace'}, 'if-missing', [])
         env = run.call_args.kwargs['env']
         self.assertEqual(env['VULKAN_SDK_VERSION'], '1.4.350.0')
-        self.assertEqual(env['VULKAN_SDK'], str(Path(directory) / 'libraries/vulkan/1.4.350.0/macOS'))
+        self.assertEqual(env['VULKAN_SDK'], str((Path(directory) / 'libraries/vulkan/1.4.350.0/macOS').resolve()))
 
     def test_macos_project_build_receives_normalized_apple_toolchain(self):
         with tempfile.TemporaryDirectory() as directory, \
