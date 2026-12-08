@@ -125,6 +125,13 @@ def _python(venv: Path) -> Path:
     return venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
 
 
+def _aqt_environment() -> dict[str, str]:
+    """Use the shared, bounded-timeout and verified-mirror policy for every Qt kit."""
+    env = dict(os.environ)
+    env.setdefault('AQT_CONFIG', str(Path(__file__).with_name('aqt.ini')))
+    return env
+
+
 def _aqt_python(libraries: Path) -> Path:
     tools = libraries / '.tools'
     venv = tools / 'aqtinstall'
@@ -166,7 +173,7 @@ def install_qt_host_tools(libraries: Path, version: str) -> Path:
     # windeployqt, qtpaths, moc, rcc, and uic without add-on modules. Keeping
     # it in qt-host prevents a forced ARM64 rebuild from replacing the x64
     # target kit with this smaller tool-only installation.
-    subprocess.run(command, check=True)
+    subprocess.run(command, check=True, env=_aqt_environment())
     if not qt_host_tools_ready(libraries, version):
         raise RuntimeError(f'Qt {version} x64 host-tools installation is missing Qt6CoreTools, moc, rcc, uic, windeployqt, or qtpaths.')
     print(f'Qt {version} x64 host tools are ready at {kit}', flush=True)
@@ -214,7 +221,7 @@ def install_qt(libraries: Path, system: str, architecture: str, version: str,
         target = 'linux_arm64' if architecture == 'arm64' else 'linux'
     available_text = subprocess.check_output(
         [str(python), '-m', 'aqt', 'list-qt', target, 'desktop', '--modules', version, arch],
-        text=True)
+        text=True, env=_aqt_environment())
     available = {name for name in re.split(r'\s+', available_text) if re.fullmatch(r'qt[a-zA-Z0-9]+', name)}
     missing = sorted(set(modules) - available - BASE_ARCHIVE_MODULES)
     if missing:
@@ -227,7 +234,7 @@ def install_qt(libraries: Path, system: str, architecture: str, version: str,
                '--outputdir', str(output_root), '--archive-dest', str(archives), '--keep']
     if install_modules:
         command.extend(['--modules', *install_modules])
-    subprocess.run(command, check=True)
+    subprocess.run(command, check=True, env=_aqt_environment())
     if not qt_config.is_file() or not webengine_config.is_file():
         raise RuntimeError(f'Qt {version} {arch} installation is missing its Qt6 or QtWebEngine CMake package.')
     if not _kit_components_ready(kit, system, modules):

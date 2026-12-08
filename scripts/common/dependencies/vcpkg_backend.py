@@ -206,7 +206,7 @@ def prepare_ports(root: Path, libraries: Path, entries: list[dict], qt_version: 
             if entry['name'] == 'qads':
                 files.append('scripts/common/dependencies/patch_qt6_private_target.py')
             if entry['name'] == 'qt':
-                files.append('scripts/platforms/macos/config/aqt.ini')
+                files.append('scripts/common/dependencies/aqt.ini')
             for filename in files:
                 destination = recipe / filename
                 destination.parent.mkdir(parents=True, exist_ok=True)

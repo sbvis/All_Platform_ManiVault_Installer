@@ -193,6 +193,9 @@ elseif(MSVC)
             self.assertIn('mv-qt', json.loads((overlay / 'mv-qads/vcpkg.json').read_text())['dependencies'])
             plan = json.loads((overlay / 'mv-qt/recipe/plan.json').read_text())
             self.assertEqual([Path(value).as_posix() for value in plan['outputs']], ['qt/6.10.3/macos'])
+            aqt_config = overlay / 'mv-qt/recipe/scripts/common/dependencies/aqt.ini'
+            self.assertTrue(aqt_config.is_file())
+            self.assertIn('https://mirrors.20i.com', aqt_config.read_text(encoding='utf-8'))
             contents = (overlay / 'mv-lz4/portfile.cmake').read_text()
             self.assertNotIn(str(ROOT), contents)
 

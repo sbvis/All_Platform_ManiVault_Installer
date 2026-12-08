@@ -47,7 +47,7 @@ done
 AQTVENV="$LIBRARIES_ROOT/.tools/aqtinstall"
 AQTBIN="$AQTVENV/bin/aqt"
 # One Qt download/extraction at a time limits memory pressure on smaller Macs.
-export AQT_CONFIG="${AQT_CONFIG:-$SCRIPTS_ROOT/platforms/macos/config/aqt.ini}"
+export AQT_CONFIG="${AQT_CONFIG:-$SCRIPTS_ROOT/common/dependencies/aqt.ini}"
 
 # ---------------------------------------------------------------------------
 # Verify the installed Qt kit.

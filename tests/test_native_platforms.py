@@ -321,9 +321,11 @@ class NativePlatformTests(unittest.TestCase):
             python.parent.mkdir(parents=True)
             python.touch()
             commands = []
+            environments = []
 
             def run(command, **kwargs):
                 commands.append(command)
+                environments.append(kwargs.get('env', {}))
                 if 'install-qt' in command:
                     kit = qt_binary.kit_path(libraries, 'windows', 'arm64', '6.10.3')
                     for component in qt_binary.MODULE_CONFIGS.values():
@@ -348,12 +350,18 @@ class NativePlatformTests(unittest.TestCase):
                 qt_binary.install_qt(libraries, 'windows', 'arm64', '6.10.3')
 
             install = next(command for command in commands if 'install-qt' in command)
+            install_environment = environments[commands.index(install)]
             aqt_upgrade = next(command for command in commands if qt_binary.AQT_SOURCE in command)
             self.assertIn(qt_binary.AQT_SOURCE, aqt_upgrade)
             self.assertIn('windows_arm64', install)
             self.assertIn('win64_msvc2022_arm64', install)
             self.assertIn('qtwebengine', install)
             self.assertNotIn('win64_msvc2022_arm64_cross_compiled', install)
+            self.assertEqual(install_environment['AQT_CONFIG'],
+                             str(Path(qt_binary.__file__).with_name('aqt.ini')))
+            aqt_config = Path(install_environment['AQT_CONFIG']).read_text(encoding='utf-8')
+            self.assertIn('response_timeout: 45', aqt_config)
+            self.assertIn('https://mirrors.20i.com', aqt_config)
             self.assertTrue(qt_binary.kit_is_ready(libraries, 'windows', 'arm64', '6.10.3'))
 
     def test_linux_ci_baseline_matches_the_native_glibc_version(self):
