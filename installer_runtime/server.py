@@ -2019,8 +2019,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(body)
-        elif urlparse(self.path).path == "/brand-icon.png":
-            icon = ROOT / "installer_materials" / "projects" / "manivault-studio" / "macos" / "main-folder-icon.png"
+        elif urlparse(self.path).path in {"/brand-icon.png", "/ui/brand-icon.png"}:
+            # Keep app chrome independent from optional project installer
+            # materials, which may be absent from a partial/portable checkout.
+            icon = ROOT / "ui" / "brand-icon.png"
             if not icon.is_file():
                 self.send_error(404, "ManiVault brand icon not found")
                 return
