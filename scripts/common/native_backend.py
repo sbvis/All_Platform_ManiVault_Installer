@@ -806,7 +806,7 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                     from scripts.common.dependencies.qt_binary import qt_host_tools_path
                     host_qt = qt_host_tools_path(ROOT / 'libraries', backend.qt_version)
                     deploy, qtpaths, tool_dir = arm64_deployment_tools(backend.build, backend.qt_prefix, host_qt)
-                    deploy_args = [deploy, '--qtpaths', qtpaths]
+                    deploy_args = [deploy, '--qtpaths', qtpaths, '--no-translations']
                 else:
                     deploy = next(backend.qt_prefix.rglob('windeployqt.exe'), None)
                     if deploy is None: raise RuntimeError(f'Qt deployment tool is missing for {arch}; prepare its dependencies first.')
@@ -815,6 +815,9 @@ vcpkg_install_copyright(FILE_LIST "${{SOURCE_PATH}}/LICENSE")
                     backend.run([*deploy_args, '--debug' if self.configuration == 'Debug' else '--release', '--compiler-runtime', '--dir', stage, renamed_executable])
                 finally:
                     if tool_dir is not None and tool_dir.exists(): remove_tree(tool_dir)
+                if arch == 'arm64':
+                    from scripts.platforms.windows.qt_deploy import stage_arm64_translations
+                    stage_arm64_translations(stage, backend.qt_prefix)
                 backend.runtime_dependencies(stage, renamed_executable.name)
                 if arch == 'arm64':
                     from scripts.platforms.windows.qt_deploy import finalize_arm64_deployment

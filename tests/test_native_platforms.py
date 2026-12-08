@@ -17,7 +17,7 @@ from scripts.common.workflow import installer_engine
 from scripts.common.packaging import publish_installer
 from scripts.platforms.windows import toolchain
 from scripts.platforms.windows import workspace as windows_workspace
-from scripts.platforms.windows.qt_deploy import arm64_deployment_tools, finalize_arm64_deployment
+from scripts.platforms.windows.qt_deploy import arm64_deployment_tools, finalize_arm64_deployment, stage_arm64_translations
 from scripts.platforms.windows.patches.patch_core_windows_header_scope import (
     patch_core_source,
     patch_source as patch_core_windows_headers,
@@ -204,9 +204,29 @@ class NativePlatformTests(unittest.TestCase):
             self.assertEqual(deploy, host_qt / 'bin/windeployqt.exe')
             self.assertIn(f'Prefix={target_qt.resolve().as_posix()}', (tool_dir / 'arm64-qt.conf').read_text())
             config = (tool_dir / 'arm64-qt.conf').read_text()
-            self.assertIn(f'Binaries={(host_qt / "bin").resolve().as_posix()}', config)
-            self.assertIn(f'LibraryExecutables={(host_qt / "bin").resolve().as_posix()}', config)
+            self.assertIn(f'Binaries={(target_qt / "bin").resolve().as_posix()}', config)
+            self.assertIn(f'LibraryExecutables={(target_qt / "bin").resolve().as_posix()}', config)
             self.assertIn(f'--qtconf "{tool_dir / "arm64-qt.conf"}" %*', qtpaths.read_text())
+
+    def test_windows_arm64_deployment_uses_prebuilt_target_translations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            translations = root / 'qt/translations'
+            (translations / 'qtwebengine_locales').mkdir(parents=True)
+            for name in ('qt_ar.qm', 'qt_zh_CN.qm', 'qt_help_ar.qm', 'qtbase_ar.qm'):
+                (translations / name).write_bytes(name.encode())
+            locale = translations / 'qtwebengine_locales/en-US.pak'
+            locale.write_bytes(b'locale')
+            stage = root / 'stage'
+
+            stage_arm64_translations(stage, root / 'qt')
+
+            deployed = stage / 'translations'
+            self.assertEqual((deployed / 'qt_ar.qm').read_bytes(), b'qt_ar.qm')
+            self.assertEqual((deployed / 'qt_zh_CN.qm').read_bytes(), b'qt_zh_CN.qm')
+            self.assertFalse((deployed / 'qt_help_ar.qm').exists())
+            self.assertFalse((deployed / 'qtbase_ar.qm').exists())
+            self.assertEqual((deployed / 'qtwebengine_locales/en-US.pak').read_bytes(), b'locale')
 
     def test_windows_arm64_deployment_restores_target_webengine_process(self):
         with tempfile.TemporaryDirectory() as directory:
