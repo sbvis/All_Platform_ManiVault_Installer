@@ -31,6 +31,62 @@ def patch(root: Path, system: str) -> None:
         return
     cmake = root / 'src/JupyterPlugin/CMakeLists.txt'
     text = cmake.read_text()
+    poetry_install = '''execute_process(
+    COMMAND ${Python_EXECUTABLE} -m pip show poetry
+    RESULT_VARIABLE EXIT_CODE
+    OUTPUT_QUIET)
+
+if (NOT ${EXIT_CODE} EQUAL 0)
+    message(STATUS "Cannot find 'poetry' in python environment. 'poetry' is required for building the JupyterPlugin support package")
+    message(STATUS "Attempting to to install python poetry package...")
+    execute_process(
+        COMMAND ${Python_EXECUTABLE} -m pip install -r requirements.txt
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        RESULT_VARIABLE POETRY_INSTALL_RESULT
+        OUTPUT_QUIET)
+    if (POETRY_INSTALL_RESULT)
+        message(FATAL_ERROR "Install poetry failed. Try 'pip install poetry'.")
+    else()
+        message(STATUS "'poetry' successfully installed")
+    endif()
+endif()'''
+    poetry_install_venv = '''# Keep Poetry out of the system Python environment (PEP 668).
+set(MV_JUPYTER_BUILD_VENV "${CMAKE_BINARY_DIR}/jupyter-build-venv")
+set(MV_JUPYTER_BUILD_PYTHON "${MV_JUPYTER_BUILD_VENV}/bin/python")
+if(NOT EXISTS "${MV_JUPYTER_BUILD_PYTHON}")
+    execute_process(
+        COMMAND ${Python_EXECUTABLE} -m venv "${MV_JUPYTER_BUILD_VENV}"
+        RESULT_VARIABLE VENV_CREATE_RESULT
+        OUTPUT_QUIET)
+    if(NOT VENV_CREATE_RESULT EQUAL 0)
+        message(FATAL_ERROR "Could not create the JupyterPlugin build virtual environment")
+    endif()
+endif()
+
+execute_process(
+    COMMAND "${MV_JUPYTER_BUILD_PYTHON}" -m pip show poetry
+    RESULT_VARIABLE EXIT_CODE
+    OUTPUT_QUIET)
+
+if (NOT ${EXIT_CODE} EQUAL 0)
+    message(STATUS "Cannot find 'poetry' in JupyterPlugin build virtual environment; installing it there")
+    execute_process(
+        COMMAND "${MV_JUPYTER_BUILD_PYTHON}" -m pip install -r requirements.txt
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        RESULT_VARIABLE POETRY_INSTALL_RESULT
+        OUTPUT_QUIET)
+    if (NOT POETRY_INSTALL_RESULT EQUAL 0)
+        message(FATAL_ERROR "Install poetry in the JupyterPlugin build virtual environment failed")
+    else()
+        message(STATUS "'poetry' successfully installed in the JupyterPlugin build virtual environment")
+    endif()
+endif()'''
+    if poetry_install in text:
+        text = text.replace(poetry_install, poetry_install_venv)
+    elif poetry_install_venv not in text:
+        raise ValueError('Jupyter Poetry installation block changed; review the runtime overlay')
+    text = text.replace('COMMAND ${Python_EXECUTABLE} -m poetry build',
+                        'COMMAND "${MV_JUPYTER_BUILD_PYTHON}" -m poetry build')
     original = 'target_link_libraries(${JUPYTERPLUGIN} PRIVATE Python::Python)'
     replacement = '# Python is loaded by JupyterLauncher from the runtime selected by the user.\n' + 'target_link_libraries(${JUPYTERPLUGIN} PRIVATE Python::Module)\n' + 'target_link_options(${JUPYTERPLUGIN} PRIVATE "LINKER:-undefined,dynamic_lookup")'
     if original not in text and replacement not in text:
