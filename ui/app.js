@@ -317,6 +317,10 @@ function drawFolderSettings() {
   $("#saveFolders").disabled = Boolean(state.live?.active) || !folderDirty;
 }
 function renderInstallers(items, settings) {
+  if (settings) {
+    state.settings = { ...state.settings, ...settings };
+    if (!folderDirty) drawFolderSettings();
+  }
   installerItems = items || [];
   const testMode = settings?.["Test installer"] === "true";
   const listPath = testMode ? settings?.["Test location"] : settings?.["Out path"];
@@ -408,6 +412,8 @@ async function saveFolderSettings() {
     );
     await refreshInstallers();
   } catch (e) {
+    folderDirty = false;
+    drawFolderSettings();
     message(e.message, "error");
   }
 }

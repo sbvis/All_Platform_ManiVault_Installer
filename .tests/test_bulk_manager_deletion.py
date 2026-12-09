@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import MagicMock, patch
 from installer_runtime import server as app
 from installer_runtime.common.database import load_database, save_database
 from installer_runtime.common.platform import installer_suffixes
@@ -67,3 +68,22 @@ class BulkManagerDeletionTests(unittest.TestCase):
         settings['Test installer']='true'
         app.save_settings(settings)
         self.assertEqual([item['name'] for item in app.collect_installers()],['test'+suffix])
+
+    def test_installer_api_uses_one_settings_snapshot_for_mode_and_list(self):
+        output=self.root/'application';output.mkdir()
+        test_location=self.root/'test_installer';test_location.mkdir()
+        suffix=installer_suffixes()[0]
+        (output/('output'+suffix)).write_bytes(b'output')
+        (test_location/('test'+suffix)).write_bytes(b'test')
+        test_settings={'Out path':str(output),'In path':str(self.root/'installer_inbox'),
+                       'Test location':str(test_location),'Test installer':'true'}
+        normal_settings={**test_settings,'Test installer':'false'}
+        handler=object.__new__(app.Handler)
+        handler.path='/api/installers'
+        handler.send_json=MagicMock()
+        with patch.object(app,'read_settings',side_effect=[test_settings,normal_settings]) as read:
+            handler.handle_get()
+        payload=handler.send_json.call_args.args[0]
+        self.assertEqual(read.call_count,1)
+        self.assertEqual([item['name'] for item in payload['installers']],['test'+suffix])
+        self.assertEqual(payload['settings']['Test installer'],'true')

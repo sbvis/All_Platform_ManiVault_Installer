@@ -367,7 +367,7 @@ def saved_path_matches(value, files):
 
 def public_folder_settings(values=None):
     from installer_runtime.common.portable_paths import display_path
-    settings = values or read_settings()
+    settings = read_settings() if values is None else values
     return {key: str(value).lower() if key == "Test installer" else display_path(value, ROOT)
             for key, value in settings.items()}
 
@@ -463,9 +463,9 @@ def save_settings(values: dict[str, Any]) -> dict[str, str]:
     return public_folder_settings(saved)
 
 
-def collect_installers(folder_setting: str | None = None) -> list[dict[str, Any]]:
+def collect_installers(folder_setting: str | None = None, settings: dict[str, str] | None = None) -> list[dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
-    settings = read_settings()
+    settings = read_settings() if settings is None else settings
     if folder_setting is None:
         folder_setting = "Test location" if settings.get("Test installer", "false").lower() == "true" else "Out path"
     root_path = Path(settings[folder_setting]).expanduser().resolve()
@@ -2129,8 +2129,9 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.send_json({"error": str(exc)}, 400)
         elif urlparse(self.path).path == "/api/installers":
-            items = collect_installers()
-            self.send_json({"installers": [{key: value for key, value in item.items() if key != "sourcePath"} for item in items], "settings": public_folder_settings()})
+            settings = read_settings()
+            items = collect_installers(settings=settings)
+            self.send_json({"installers": [{key: value for key, value in item.items() if key != "sourcePath"} for item in items], "settings": public_folder_settings(settings)})
         elif urlparse(self.path).path in {"/api/materials", "/api/material-file"}:
             from installer_runtime.common.materials import ProjectMaterials
             query = parse_qs(urlparse(self.path).query)
