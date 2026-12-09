@@ -1176,27 +1176,32 @@ patch_main_executable_dependencies() { # app_bundle_path
 dedupe_rpaths() { # file
     local bin="$1"
     [ -f "$bin" ] || return 0
-    local rpaths unique seen tmpfile
-    rpaths=$(otool -l "$bin" 2>/dev/null | awk '/LC_RPATH/{getline;getline;print $2}') || true
-    [ -n "$rpaths" ] || return 0
-    local line
-    for line in $rpaths; do
-        if printf '%s\n' "$seen" | grep -qx "$line"; then
-            continue
-        fi
-        seen="$seen\n$line"
-        unique+=" $line"
-    done
-    # Count original vs unique; if same length no action.
-    local orig_count uniq_count
-    orig_count=$(printf '%s\n' $rpaths | wc -l | tr -d ' ')
-    uniq_count=$(printf '%s\n' $unique | wc -w | tr -d ' ')
-    [ "$orig_count" = "$uniq_count" ] && return 0
+    # A universal binary reports each RPATH once per architecture. Deduplicate
+    # each slice independently so install_name_tool never removes or adds a
+    # path that is still present in another slice.
+    local archs arch path paths seen before_count after_count
+    archs=$(lipo -archs "$bin" 2>/dev/null) || return 0
     chmod u+w "$bin" 2>/dev/null || true
-    # Delete all then re-add unique (order preserved by iteration)
-    for line in $rpaths; do install_name_tool -delete_rpath "$line" "$bin" 2>/dev/null || true; done
-    for line in $unique; do install_name_tool -add_rpath "$line" "$bin" 2>/dev/null || true; done
-    echo "   • Deduped RPATHs in $(basename "$bin") ($orig_count -> $uniq_count)"
+    for arch in $archs; do
+        paths=$(otool -arch "$arch" -l "$bin" 2>/dev/null | awk '/LC_RPATH/{getline;getline;print $2}') || true
+        [ -n "$paths" ] || continue
+        seen=""
+        before_count=0
+        after_count=0
+        while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            before_count=$((before_count + 1))
+            if printf '%s\n' "$seen" | grep -Fqx -- "$path"; then
+                install_name_tool -arch "$arch" -delete_rpath "$path" "$bin" 2>/dev/null || true
+            else
+                seen="${seen}${seen:+$'\n'}$path"
+                after_count=$((after_count + 1))
+            fi
+        done <<< "$paths"
+        if [ "$before_count" -gt "$after_count" ]; then
+            echo "   • Deduped RPATHs in $(basename "$bin") [$arch] ($before_count -> $after_count)"
+        fi
+    done
 }
 
 # Scan for duplicate dependency load commands (same dylib listed more than once)
@@ -1893,17 +1898,7 @@ main() {
         local root="$1"; [ -d "$root" ] || return 0
         echo "🧹 Pruning duplicate RPATH entries under $root ..."
         while IFS= read -r -d '' bin; do
-            local paths seen=""
-            paths=$(otool -l "$bin" 2>/dev/null | awk '/LC_RPATH/{flag=1;next}/cmd/{flag=0}flag && /path/{print $2}')
-            [ -z "$paths" ] && continue
-            local p
-            for p in $paths; do
-                if printf '%s\n' "$seen" | grep -qx "$p"; then
-                    install_name_tool -delete_rpath "$p" "$bin" 2>/dev/null || true
-                else
-                    seen="$seen\n$p"
-                fi
-            done
+            dedupe_rpaths "$bin"
         done < <(find "$root" -type f ! -path "*.dSYM/*" \( -name '*.dylib' -o -name '*.so' -o -perm -111 \) -print0)
         echo "✅ Duplicate RPATH pruning complete for $root"
     }
