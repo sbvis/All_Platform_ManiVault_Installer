@@ -51,7 +51,7 @@ installer_materials/
     license/                                    Project application and third-party licenses
 sources/ / builds/ / libraries/                  Ignored generated data
 .installer_runtime/                             Ignored server/run state and logs
-tests/                                          Unit and fixture integration checks
+.tests/                                         Unit and fixture integration checks
 .github/workflows/                              Platform checks and native release validation
 docs/                                           Setup, project, debugging, and testing guides
 ```

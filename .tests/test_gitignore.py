@@ -30,7 +30,7 @@ class GitignoreTests(unittest.TestCase):
             'libraries/README.md', 'sources/.gitkeep', 'builds/.gitkeep',
             'installer_database/dependencies.json', 'installer_database/defaults/settings.json',
             'scripts/platforms/windows/packaging.py', 'scripts/common/native_backend.py',
-            'ui/app.js', 'tests/test_native_platforms.py', '.github/workflows/tests.yml',
+            'ui/app.js', '.tests/test_native_platforms.py', '.github/workflows/tests.yml',
             '.vscode/tasks.json', '.vscode/launch.json', 'CMakePresets.json', '.env.example',
         ]
         with tempfile.TemporaryDirectory() as directory:

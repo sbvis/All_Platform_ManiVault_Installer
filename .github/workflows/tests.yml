@@ -32,11 +32,11 @@ jobs:
       - name: Source privacy and portability audit
         run: python scripts/common/repository/audit.py
       - name: Unit and integration checks
-        run: python -m unittest discover -s tests
+        run: python -m unittest discover -s .tests
       - name: Script compilation
         run: python -m compileall -q installer_runtime scripts
       - name: Interface platform and workflow checks
-        run: node tests/test_workflow_steps.js
+        run: node .tests/test_workflow_steps.js
       - name: Full workflow preview on native host
         shell: python
         run: |

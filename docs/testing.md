@@ -3,7 +3,7 @@
 Run:
 
 ```sh
-python -m unittest discover -s tests
+python -m unittest discover -s .tests
 python -m compileall -q installer_runtime scripts
 ```
 

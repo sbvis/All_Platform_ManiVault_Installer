@@ -7,7 +7,7 @@ import tempfile
 import zipfile
 from scripts.common.repository.audit import inspect_text, inspect_configuration, ROOT
 
-SOURCE_DIRS = {'docs', 'installer_database', 'installer_materials', 'installer_runtime', 'scripts', 'tests', 'ui'}
+SOURCE_DIRS = {'docs', 'installer_database', 'installer_materials', 'installer_runtime', 'scripts', '.tests', 'ui'}
 SOURCE_FILES = {'.gitignore', '.manivault-root', 'README.md', 'requirements.txt', 'Start.py', 'Start.sh', 'Start.cmd', 'Start.command', 'LICENSE', 'LICENSE.md', 'LICENSE.txt'}
 BLOCKED_PARTS = {'.git', '.github', '.ssh', '.aws', '.azure', '.secrets', '__pycache__', '.venv', 'node_modules'}
 PRIVATE_SUFFIXES = {'.p8', '.p12', '.pfx', '.key', '.pem', '.keystore', '.keychain', '.keychain-db', '.pyc', '.log'}

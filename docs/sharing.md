@@ -85,8 +85,8 @@ The legacy Dropbox handoff is disabled by default and is not part of normal buil
 ## Verification after cloning
 
 ```sh
-python -m unittest discover -s tests
-node tests/test_workflow_steps.js
+python -m unittest discover -s .tests
+node .tests/test_workflow_steps.js
 python scripts/common/repository/audit.py
 python scripts/installer_engine.py full manivault-master --dry-run
 ```
