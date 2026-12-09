@@ -6,28 +6,28 @@ import argparse
 from pathlib import Path
 
 
-REPLACEMENTS = {
-    Path('src/StreamedPointData.h'): (
+REPLACEMENTS = (
+    ((Path('src/StreamedPointData.h'), Path('src/SortedPointData.h')),
         'const auto [begin, end] = jobs[job];',
         'const auto jobRange = jobs[job];\n'
         '                const auto begin = jobRange.first;\n'
-        '                const auto end = jobRange.second;',
-    ),
-    Path('src/TraitExploration.inl'): (
+        '                const auto end = jobRange.second;'),
+    ((Path('src/TraitExploration.inl'),),
         'for (const auto& [name, column] : matrix.geneIndex) {',
         'for (const auto& geneEntry : matrix.geneIndex) {\n'
         '            const auto& name = geneEntry.first;\n'
-        '            const auto column = geneEntry.second;',
-    ),
-}
+        '            const auto column = geneEntry.second;'),
+)
 
 
 def patch_source(plugin_root: Path) -> bool:
     changed = False
-    for relative, (original, replacement) in REPLACEMENTS.items():
-        path = plugin_root / relative
-        if not path.is_file():
-            raise RuntimeError(f'XSC OpenMP compatibility patch cannot find {path}.')
+    for candidates, original, replacement in REPLACEMENTS:
+        path = next((plugin_root / relative for relative in candidates
+                     if (plugin_root / relative).is_file()), None)
+        if path is None:
+            expected = ' or '.join(str(plugin_root / relative) for relative in candidates)
+            raise RuntimeError(f'XSC OpenMP compatibility patch cannot find {expected}.')
         content = path.read_text(encoding='utf-8')
         count = content.count(original)
         if count == 0:
