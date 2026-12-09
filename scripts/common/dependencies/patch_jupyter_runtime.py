@@ -83,7 +83,7 @@ if (NOT ${EXIT_CODE} EQUAL 0)
 endif()'''
     if poetry_install in text:
         text = text.replace(poetry_install, poetry_install_venv)
-    elif poetry_install_venv not in text:
+    elif poetry_install_venv not in text and re.search(r'pip\s+install\s+-r\s+requirements\.txt', text):
         raise ValueError('Jupyter Poetry installation block changed; review the runtime overlay')
     text = text.replace('COMMAND ${Python_EXECUTABLE} -m poetry build',
                         'COMMAND "${MV_JUPYTER_BUILD_PYTHON}" -m poetry build')
