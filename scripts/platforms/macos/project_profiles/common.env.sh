@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 WORKSPACE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 while [ ! -f "$WORKSPACE_ROOT/.manivault-root" ]; do
     [ "$WORKSPACE_ROOT" != / ] || { echo "Workspace root not found" >&2; exit 1; }
