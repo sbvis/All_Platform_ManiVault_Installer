@@ -431,6 +431,19 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
         if asset.get(key) == "":
             return ""
         return str(absolute(val(asset, key), default))
+    configured_folder_icon = val(asset, "Main folder icon").strip()
+    is_cytosplore_viewer = (profile == "cytosplore-viewer" or profile.startswith("cytosplore-viewer-")
+                            or profile == "cytosplore-evoviewer")
+    if configured_folder_icon:
+        main_folder_icon = absolute(configured_folder_icon, base / "macos/main-folder-icon.png")
+    elif is_cytosplore_viewer:
+        main_folder_icon = ROOT / "installer_materials/projects/cytosplore-viewer-master/macos/main-folder-icon.png"
+    else:
+        main_folder_icon = ROOT / "installer_materials/projects/default/macos/main-folder-icon.png"
+    if not main_folder_icon.is_file():
+        main_folder_icon = (ROOT / "installer_materials/projects/cytosplore-viewer-master/macos/main-folder-icon.png"
+                            if is_cytosplore_viewer
+                            else ROOT / "installer_materials/projects/default/macos/main-folder-icon.png")
     env_values = {
         "PROFILE_NAME": profile, "PROJECT_FOLDER_NAME": profile, "APP_VERSION": val(project, "App version", "1.0.0"),
         "APP_NAME": val(project, "App bundle", "ManiVault Studio.app"), "BUILD_TYPE": val(project, "Build type", "Release"),
@@ -453,7 +466,7 @@ def profile_environment(profile: str, project: dict[str, Any], assets: list[dict
         "PROJECTS_SOURCE_FILE": asset_path("Projects JSON", base / "projects.json"), "APP_CONFIG_SOURCE_FILE": asset_path("App JSON", base / "app.json"),
         "APP_ICON_FILE": asset_path("App icon", base / "macos/appimage-manivault.icns"), "DMG_BACKGROUND_IMAGE": asset_path("DMG background", base / "macos/dmg-background-manivault.png"),
         "FOLDER_ICONS_DIR": asset_path("Folder icons directory", base / "macos/folderIcons-manivault"), "APPLY_FOLDER_ICONS": "true" if truth(asset.get("Apply folder icons")) else "false",
-        "MAIN_FOLDER_ICON_FILE": asset_path("Main folder icon", base / "macos/main-folder-icon.png"),
+        "MAIN_FOLDER_ICON_FILE": str(main_folder_icon),
         "LICENSE_DIR": asset_path("License directory", base / "license"), "ASSETS_DIR": asset_path("Assets directory", base / "assets"),
         "MIN_CORE_VERSION_MAJOR": core_parts.group(1), "MIN_CORE_VERSION_MINOR": core_parts.group(2),
         "MIN_CORE_VERSION_PATCH": core_parts.group(3), "MIN_CORE_VERSION_SUFFIX": core_parts.group(4),
