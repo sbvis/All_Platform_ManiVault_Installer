@@ -1427,13 +1427,61 @@ create_dmg() {
             ACTIVE_DMG_TEMP_DIR=""
             return 1
         fi
-    else
-        DMG_LAYOUT_STATUS="standard (create-dmg unavailable)"
-        if [ "$DMG_BACKGROUND_STATUS" = "applied" ]; then
-            DMG_BACKGROUND_STATUS="not-applied (native hdiutil fallback)"
+    elif [ "$ENABLE_DMG_BACKGROUND" = "true" ] && [ -n "${DMG_BACKGROUND_IMAGE:-}" ] && [ -f "$DMG_BACKGROUND_IMAGE" ] && "$MANIVAULT_PYTHON" -c 'import dmgbuild' >/dev/null 2>&1; then
+        # dmgbuild is part of the macOS Python requirements and can apply the
+        # same Finder background/layout when the optional create-dmg CLI is not
+        # installed on the build host.
+        DMG_LAYOUT_STATUS="customized (${DMG_WIDTH}x${DMG_HEIGHT}, dmgbuild)"
+        echo "💿 Building customized DMG with dmgbuild..."
+        local settings_file="$temp_root/dmgbuild_settings.py"
+        cat > "$settings_file" <<'PY'
+import os
+
+volume_dir = os.environ["DMG_SOURCE_DIR"]
+volume_name = os.environ["DMG_VOLUME_NAME"]
+width = int(os.environ["DMG_WIDTH"])
+height = int(os.environ["DMG_HEIGHT"])
+icon_size = int(os.environ["DMG_ICON_SIZE"])
+left_x = int(os.environ["DMG_LEFT_X"])
+right_x = int(os.environ["DMG_RIGHT_X"])
+center_y = int(os.environ["DMG_CENTER_Y"])
+
+files = [os.path.join(volume_dir, volume_name)]
+symlinks = {"Applications": "/Applications"}
+format = os.environ["DMG_FORMAT"]
+filesystem = "HFS+"
+background = os.environ["DMG_BACKGROUND_IMAGE"]
+window_rect = ((100, 100), (width, height))
+icon_locations = {
+    volume_name: (left_x, center_y),
+    "Applications": (right_x, center_y),
+}
+default_view = "icon-view"
+show_status_bar = False
+show_toolbar = False
+show_pathbar = False
+show_sidebar = False
+PY
+        if ! DMG_SOURCE_DIR="$volume_dir" DMG_VOLUME_NAME="$VOLUME_NAME" \
+            DMG_WIDTH="$DMG_WIDTH" DMG_HEIGHT="$DMG_HEIGHT" \
+            DMG_ICON_SIZE="$DMG_ICON_SIZE" DMG_LEFT_X="$left_x" \
+            DMG_RIGHT_X="$right_x" DMG_CENTER_Y="$center_y" \
+            DMG_FORMAT="$DMG_FORMAT" DMG_BACKGROUND_IMAGE="$DMG_BACKGROUND_IMAGE" \
+            "$MANIVAULT_PYTHON" -m dmgbuild -s "$settings_file" "$VOLUME_NAME" "$temp_dmg"; then
+            echo "❌ dmgbuild failed." >&2
+            rm -rf "$temp_root"
+            ACTIVE_DMG_TEMP_DIR=""
+            return 1
         fi
+    else
+        if [ "$ENABLE_DMG_BACKGROUND" = "true" ] && [ -n "${DMG_BACKGROUND_IMAGE:-}" ] && [ -f "$DMG_BACKGROUND_IMAGE" ]; then
+            echo "❌ Neither create-dmg nor the required dmgbuild Python package is available; refusing to create a DMG without its configured background." >&2
+            rm -rf "$temp_root"
+            ACTIVE_DMG_TEMP_DIR=""
+            return 1
+        fi
+        DMG_LAYOUT_STATUS="standard (background disabled or unavailable)"
         echo "⚠️ create-dmg is unavailable; using macOS hdiutil with a standard Finder layout."
-        echo "   Install with 'brew install create-dmg' to apply the configured background and icon positions."
         if ! hdiutil create -volname "$VOLUME_NAME" -srcfolder "$volume_dir" \
             -format "$DMG_FORMAT" -fs HFS+ "$temp_dmg"; then
             echo "❌ hdiutil could not create the DMG." >&2
