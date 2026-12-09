@@ -412,8 +412,9 @@ async function saveFolderSettings() {
     );
     await refreshInstallers();
   } catch (e) {
-    folderDirty = false;
-    drawFolderSettings();
+    folderDirty = true;
+    updateFolderModeControls();
+    $("#saveFolders").disabled = Boolean(state.live?.active);
     message(e.message, "error");
   }
 }

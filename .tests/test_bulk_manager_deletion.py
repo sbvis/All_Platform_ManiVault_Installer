@@ -1,3 +1,4 @@
+import io
 import json
 from pathlib import Path
 import unittest
@@ -87,3 +88,18 @@ class BulkManagerDeletionTests(unittest.TestCase):
         self.assertEqual(read.call_count,1)
         self.assertEqual([item['name'] for item in payload['installers']],['test'+suffix])
         self.assertEqual(payload['settings']['Test installer'],'true')
+
+    def test_settings_api_saves_test_installer_mode(self):
+        values=app.read_settings()
+        values['Test installer']='true'
+        body=json.dumps({'values':values}).encode()
+        handler=object.__new__(app.Handler)
+        handler.path='/api/settings'
+        handler.headers={'Content-Length':str(len(body)),'Content-Type':'application/json'}
+        handler.rfile=io.BytesIO(body)
+        handler.send_json=MagicMock()
+        with patch.object(app,'external_live_run',return_value=None):
+            handler.do_POST()
+        response=handler.send_json.call_args.args[0]
+        self.assertEqual(response['settings']['Test installer'],'true')
+        self.assertEqual(app.read_settings()['Test installer'],'true')

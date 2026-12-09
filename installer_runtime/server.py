@@ -2230,8 +2230,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json(materials.mutate(payload))
             elif route == "/api/signing":
                 from installer_runtime.common.signing.credentials import CredentialStore
-                from installer_runtime.common.signing.settings import save_settings
-                result = save_settings(CredentialStore(ROOT), payload)
+                from installer_runtime.common.signing.settings import save_settings as save_signing_settings
+                result = save_signing_settings(CredentialStore(ROOT), payload)
                 self.send_json(result)
             elif route == "/api/signing/delete":
                 if payload.get("confirmed") is not True:
