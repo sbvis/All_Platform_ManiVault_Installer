@@ -148,6 +148,13 @@ Dry runs describe the selected host's workflow without downloading, compiling, o
 
 Application code is under `installer_runtime/`, shared build code under `scripts/common/`, and platform implementations under `scripts/platforms/`. The root launchers are entrypoints. See the [folder map](docs/structure.md).
 
+CI runs Ruff on Python and ShellCheck on tracked shell scripts. To run the same checks locally, install Ruff with `python -m pip install ruff==0.17.6` and install ShellCheck with your platform package manager, then run:
+
+```sh
+ruff check .
+git ls-files -z -- '*.sh' | xargs -0 shellcheck --severity=error
+```
+
 ## License
 
 The source code in this repository is licensed under the GNU Lesser General Public License v3.0; see [LICENSE](LICENSE). Third-party dependencies, project artwork, and other materials may carry separate terms. Their notices are included with the relevant project materials under `installer_materials/projects/*/license/`.
