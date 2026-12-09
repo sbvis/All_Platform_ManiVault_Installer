@@ -143,7 +143,17 @@ ENABLE_DMG_BACKGROUND="${ENABLE_DMG_BACKGROUND:-true}"
 DMG_BACKGROUND_STATUS="uninitialized"
 DMG_LAYOUT_STATUS="uninitialized"
 APP_ICON_FILE="${APP_ICON_FILE-$INSTALLER_MATERIALS/appimage-cytosplore.icns}"
-MAIN_FOLDER_ICON_FILE="${MAIN_FOLDER_ICON_FILE:-$INSTALLER_MATERIALS/main-folder-icon.png}"
+MAIN_FOLDER_ICON_FILE="${MAIN_FOLDER_ICON_FILE:-$INSTALLER_MATERIALS_ROOT/macos/main-folder-icon.png}"
+if [ ! -f "$MAIN_FOLDER_ICON_FILE" ]; then
+    case "$PROFILE_NAME" in
+        cytosplore*|Cytosplore*)
+            MAIN_FOLDER_ICON_FILE="$WORKSPACE_ROOT/installer_materials/projects/cytosplore-viewer-master/macos/main-folder-icon.png"
+            ;;
+        *)
+            MAIN_FOLDER_ICON_FILE="$WORKSPACE_ROOT/installer_materials/projects/default/macos/main-folder-icon.png"
+            ;;
+    esac
+fi
 LICENSE_DIR="${LICENSE_DIR-$INSTALLER_MATERIALS/license}"
 ASSETS_DIR="${ASSETS_DIR-$INSTALLER_MATERIALS/assets}"
 EXCLUDED_PLUGINS="${EXCLUDED_PLUGINS:-}"

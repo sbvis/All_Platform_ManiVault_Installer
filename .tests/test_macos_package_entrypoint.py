@@ -25,13 +25,17 @@ class MacPackageEntrypointTests(unittest.TestCase):
             validator.write_text('print("shared validator reached")\n')
             package = scripts / 'platforms/macos/package/final_create_dmgvulkan.sh'
             package.parent.mkdir()
-            package.write_text('#!/bin/bash\nprintf "package reached\\n"\n')
+            package.write_text('#!/bin/bash\nprintf "package reached\\n"\nprintf "folder icon: %s\\n" "$MAIN_FOLDER_ICON_FILE"\n')
             package.chmod(0o755)
+            folder_icon = root / 'installer_materials/projects/fixture/macos/main-folder-icon.png'
+            folder_icon.parent.mkdir(parents=True)
+            folder_icon.touch()
             profile = root / 'project.env'
             profile.write_text('PROFILE_NAME=fixture\n')
             result = subprocess.run(['bash', str(entrypoint), str(profile)], cwd=root, text=True, capture_output=True, check=True)
             self.assertIn('shared validator reached', result.stdout)
             self.assertIn('package reached', result.stdout)
+            self.assertIn(f'folder icon: {folder_icon}', result.stdout)
             # A machine's unrelated python3 must not override the project runtime.
             tools = root / 'tools'
             tools.mkdir()
@@ -46,6 +50,7 @@ class MacPackageEntrypointTests(unittest.TestCase):
             result = subprocess.run(['bash', str(entrypoint), str(profile)], cwd=root, env=env, text=True, capture_output=True, check=True)
             self.assertIn('managed runtime selected', result.stdout)
             self.assertIn('package reached', result.stdout)
+            self.assertIn(f'folder icon: {folder_icon}', result.stdout)
 
     def test_missing_qt_framework_in_external_plugin_dependency_blocks_packaging(self):
         import re
