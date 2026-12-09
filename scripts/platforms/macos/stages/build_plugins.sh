@@ -158,6 +158,22 @@ build_plugin() {
 
     bash "$SCRIPTS_ROOT/platforms/macos/repos/ensure_submodules.sh" "$SOURCE_DIR"
 
+    # Xcode's Clang currently rejects lambda captures of structured bindings
+    # in OpenMP-enabled code. Build this plugin from an isolated, idempotently
+    # patched overlay so the user's source checkout remains untouched.
+    if [[ "$repo" == "XSCGeneDetectPlugin" ]]; then
+        local override_source="$BUILD_ROOT/_source_overrides/XSCGeneDetectPlugin"
+        local source_time_state="$BUILD_ROOT/.source-times-XSCGeneDetectPlugin.json"
+        mkdir -p "$(dirname "$override_source")"
+        python3 "$SCRIPTS_ROOT/common/lib/source_timestamps.py" begin "$override_source" "$source_time_state"
+        mkdir -p "$override_source"
+        rsync -a --checksum --delete --exclude='.git' "$SOURCE_DIR/" "$override_source/"
+        python3 "$SCRIPTS_ROOT/common/source_patches/patch_xsc_openmp_captures.py" "$override_source"
+        python3 "$SCRIPTS_ROOT/common/lib/source_timestamps.py" finish "$override_source" "$source_time_state"
+        SOURCE_DIR="$override_source"
+        BUILD_DIR="$BUILD_ROOT/XSCGeneDetectPlugin-overlay"
+    fi
+
     # --------------------------------------------------------
     # UMAP dependency overlay
     # The installer applies the pinned UMAPPP patch centrally.
