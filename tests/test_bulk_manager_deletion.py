@@ -33,7 +33,7 @@ class BulkManagerDeletionTests(unittest.TestCase):
         self.assertTrue(all(not any(row['Profile ID']==profile and row['Repository']==old['Repository'] for row in remaining) for old in plugins))
 
     def test_installer_bulk_removal_includes_signature_sidecars(self):
-        output=self.root/'installer_inbox';output.mkdir()
+        output=self.root/'application';output.mkdir()
         suffix=installer_suffixes()[0]
         for name in ['one','two']:
             artifact=output/(name+suffix);artifact.write_bytes(b'fixture')
@@ -45,9 +45,25 @@ class BulkManagerDeletionTests(unittest.TestCase):
         self.assertEqual(list(output.iterdir()),[])
 
     def test_missing_selection_is_rejected_before_deleting_any_files(self):
-        output=self.root/'installer_inbox';output.mkdir()
+        output=self.root/'application';output.mkdir()
         path=output/('fixture'+installer_suffixes()[0]);path.write_bytes(b'keep')
         record=app.collect_installers()[0]
         items=[{'kind':'installer','values':{'id':record['id']}},{'kind':'installer','values':{'id':'missing'}}]
         with self.assertRaises(ValueError):app.bulk_delete({'items':items,'confirmed':True})
         self.assertEqual(path.read_bytes(),b'keep')
+
+    def test_installer_list_uses_output_or_test_location(self):
+        output=self.root/'application';output.mkdir()
+        copy_to=self.root/'installer_inbox';copy_to.mkdir()
+        test_location=self.root/'test_installer';test_location.mkdir()
+        suffix=installer_suffixes()[0]
+        (output/('output'+suffix)).write_bytes(b'output')
+        (copy_to/('copy'+suffix)).write_bytes(b'copy')
+        (test_location/('test'+suffix)).write_bytes(b'test')
+        settings=app.read_settings()
+        settings.update({'Out path':str(output),'In path':str(copy_to),'Test location':str(test_location),'Test installer':'false'})
+        app.save_settings(settings)
+        self.assertEqual([item['name'] for item in app.collect_installers()],['output'+suffix])
+        settings['Test installer']='true'
+        app.save_settings(settings)
+        self.assertEqual([item['name'] for item in app.collect_installers()],['test'+suffix])

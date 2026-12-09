@@ -319,13 +319,13 @@ function drawFolderSettings() {
 function renderInstallers(items, settings) {
   installerItems = items || [];
   const testMode = settings?.["Test installer"] === "true";
-  const listPath = testMode ? settings?.["Test location"] : settings?.["In path"];
+  const listPath = testMode ? settings?.["Test location"] : settings?.["Out path"];
   $("#pathSummary").textContent = `installers in ${compactPath(listPath || "")}`;
   $("#pathSummary").title = listPath || "";
   drawInstallerList();
 }
 function drawInstallerList() {
-  const destinationName = state.settings?.["Test installer"] === "true" ? "Test location" : "Copy to folder";
+  const destinationName = state.settings?.["Test installer"] === "true" ? "Test location" : "Output folder";
   const query = ($("#installerSearch")?.value || "").trim().toLowerCase(),
     sort = $("#installerSort")?.value || "newest",
     items = installerItems.filter((item) =>
@@ -362,7 +362,7 @@ function drawInstallerList() {
         .join("")
     : installerItems.length
       ? '<div class="empty">No installers match your search. Clear the search to see all files.</div>'
-      : `<div class="empty">No installers found in the configured ${destinationName}. Create an installer or choose a different folder above.</div>`;
+      : `<div class="empty">No installers found in the configured ${destinationName}. Choose a different folder above or create an installer.</div>`;
   container.scrollTop = oldScroll;
 }
 async function refreshInstallers() {
@@ -404,7 +404,7 @@ async function saveFolderSettings() {
       "success",
       state.settings["Test installer"] === "true"
         ? `Test installers are built and listed in ${state.settings["Test location"]}; Output and Copy to are bypassed`
-        : "New installers are built in Output, copied to Copy to, and listed from Copy to",
+        : "New installers are saved in Copy to and listed from Output",
     );
     await refreshInstallers();
   } catch (e) {
@@ -2654,10 +2654,11 @@ document.addEventListener("input", (event) => {
     $("#saveFolders").disabled = Boolean(state.live?.active);
   }
 });
-function testInstallerChanged() {
+async function testInstallerChanged() {
   folderDirty = true;
   updateFolderModeControls();
   $("#saveFolders").disabled = Boolean(state.live?.active);
+  await saveFolderSettings();
 }
 function closeDialog() {
   if (formSaving) return;

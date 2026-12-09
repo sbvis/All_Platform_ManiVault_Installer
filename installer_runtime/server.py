@@ -467,7 +467,7 @@ def collect_installers(folder_setting: str | None = None) -> list[dict[str, Any]
     found: dict[str, dict[str, Any]] = {}
     settings = read_settings()
     if folder_setting is None:
-        folder_setting = "Test location" if settings.get("Test installer", "false").lower() == "true" else "In path"
+        folder_setting = "Test location" if settings.get("Test installer", "false").lower() == "true" else "Out path"
     root_path = Path(settings[folder_setting]).expanduser().resolve()
     if not root_path.is_dir():
         return []
@@ -867,7 +867,7 @@ def copy_installer(installer_id: str) -> str:
     return str(destination)
 
 
-def record_installer_copy(run_id: str, profile: str, source: str, destination: str, error: str = "") -> None:
+def record_installer_saved(run_id: str, profile: str, source: str, error: str = "", *, test_mode: bool = False) -> None:
     with DB_LOCK:
         workbook = open_database(include_history=True, tables=["Runs", "Logs"])
         try:
@@ -878,20 +878,16 @@ def record_installer_copy(run_id: str, profile: str, source: str, destination: s
                     continue
                 if error:
                     runs.cell(row, headers["Status"]).value = "needs-attention"
-                    runs.cell(row, headers["Summary"]).value = f"Installer created, but copying to the In path failed: {error}"
+                    runs.cell(row, headers["Summary"]).value = f"Installer build completed, but its output could not be verified: {error}"
                 else:
                     runs.cell(row, headers["DMG path"]).value = source
-                    same_location = bool(source and destination and Path(source).resolve() == Path(destination).resolve())
-                    runs.cell(row, headers["Summary"]).value = (
-                        f"Test installer saved to {destination}" if same_location
-                        else f"Installer created and copied to {destination}"
-                    )
+                    destination_name = "Test location" if test_mode else "Copy to folder"
+                    runs.cell(row, headers["Summary"]).value = f"Installer saved to {destination_name}: {source}"
                 break
             logs = workbook["Logs"]
             ensure_log_schema(workbook)
-            same_location = bool(source and destination and Path(source).resolve() == Path(destination).resolve())
-            stage = "test installer" if same_location else "installer copy"
-            detail = error if error else f"Test installer saved to: {destination}" if same_location else f"Installer copied from Out path to In path: {destination}"
+            stage = "test installer" if test_mode else "installer output"
+            detail = error if error else f"Installer saved to: {source}"
             append_log_row(logs, run_id, profile, "WARNING" if error else "INFO", stage, detail)
             save_database(workbook, DB)
         finally:
@@ -1146,34 +1142,29 @@ def run_engine(payload: dict[str, Any]) -> None:
         if code == 0 and action in {"full", "all", "package"}:
             with APP_STATE["lock"]:
                 APP_STATE["output"].append("Build complete. Checking the configured installer destination…")
+            test_mode = False
             try:
                 started_time = dt.datetime.fromisoformat(started)
                 cutoff = started_time if action == "all" else started_time - dt.timedelta(seconds=10)
                 settings = read_settings()
                 test_mode = settings.get("Test installer", "false").lower() == "true"
-                output_setting = "Test location" if test_mode else "Out path"
+                output_setting = "Test location" if test_mode else "In path"
                 recent = [item for item in collect_installers(output_setting)
                           if dt.datetime.fromisoformat(item["modified"]) >= cutoff]
                 if recent:
-                    if test_mode:
-                        created = recent if action == "all" else recent[:1]
-                        for installer in created:
-                            record_installer_copy(run_id, installer["project"], installer["sourcePath"], installer["sourcePath"])
-                        line = f"Saved {len(created)} test installer(s) in the configured Test location."
-                    else:
-                        copied = []
-                        for installer in (recent if action == "all" else recent[:1]):
-                            destination = copy_installer(installer["id"])
-                            record_installer_copy(run_id, installer["project"], installer["sourcePath"], destination)
-                            copied.append(destination)
-                        line = f"Copied {len(copied)} installer(s) to the configured In path."
+                    created = recent if action == "all" else recent[:1]
+                    for installer in created:
+                        record_installer_saved(run_id, installer["project"], installer["sourcePath"], test_mode=test_mode)
+                    destination_name = "Test location" if test_mode else "Copy to folder"
+                    line = f"Saved {len(created)} installer(s) in the configured {destination_name}."
                 else:
-                    line = "Build finished, but no new installer was found in the configured Out path."
-                    record_installer_copy(run_id, profile, "", "", line)
+                    destination_name = "Test location" if test_mode else "Copy to folder"
+                    line = f"Build finished, but no new installer was found in the configured {destination_name}."
+                    record_installer_saved(run_id, profile, "", line, test_mode=test_mode)
             except Exception as exc:
-                line = f"Installer created, but copy to the configured In path failed: {exc}"
+                line = f"Installer output could not be verified: {exc}"
                 try:
-                    record_installer_copy(run_id, profile, "", "", str(exc))
+                    record_installer_saved(run_id, profile, "", str(exc), test_mode=test_mode)
                 except Exception:
                     pass
             with APP_STATE["lock"]:
@@ -2184,7 +2175,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Choose an installer, signature, or public key.")
                 path = path.with_name(path.name + suffix)
                 settings = read_settings()
-                list_setting = "Test location" if settings.get("Test installer", "false").lower() == "true" else "In path"
+                list_setting = "Test location" if settings.get("Test installer", "false").lower() == "true" else "Out path"
                 if not path.resolve().is_relative_to(Path(settings[list_setting]).resolve()):
                     raise ValueError("The signature file must remain in the active installer folder.")
             if not path.is_file():
@@ -2287,7 +2278,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(dependency_operation_plan(payload))
             elif route == "/api/browse-folder":
                 name = str(payload.get("name", ""))
-                prompts = {"Out path": "Choose where installers are created before copying", "In path": "Choose where installers are copied and listed", "Test location": "Choose where test installers are created and listed"}
+                prompts = {"Out path": "Choose the folder whose installers are displayed", "In path": "Choose where normal installers are saved", "Test location": "Choose where test installers are created and listed"}
                 if name not in prompts:
                     raise ValueError("Choose an installer folder field first.")
                 from installer_runtime.common.portable_paths import display_path

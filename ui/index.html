@@ -417,7 +417,7 @@
                   <div class="folder-settings-head">
                     <div>
                       <div class="label">Installer folders</div>
-                      <div class="small">Output and copy destination</div>
+                      <div class="small">Normal-mode save and display locations</div>
                     </div>
                     <button
                       id="saveFolders"
@@ -446,7 +446,7 @@
                       <div class="small">When checked, installers are built and listed in Test location. Output and Copy to are ignored.</div>
                     </div>
                     <div class="folder-field">
-                      <label for="pathOut">Output</label>
+                      <label for="pathOut">Output (display)</label>
                       <div class="folder-input-row">
                         <input
                           class="folder-path"
@@ -454,7 +454,7 @@
                           data-conflict
                           data-folder-mode="normal"
                           aria-label="Out path"
-                          title="Folder where installers are created before being copied to the Copy to folder"
+                          title="Normal-mode installer list source. New installers are not saved here."
                         /><button
                           class="btn"
                           data-conflict
@@ -479,7 +479,7 @@
                       </div>
                     </div>
                     <div class="folder-field">
-                      <label for="pathIn">Copy to</label>
+                      <label for="pathIn">Copy to (save)</label>
                       <div class="folder-input-row">
                         <input
                           class="folder-path"
@@ -487,7 +487,7 @@
                           data-conflict
                           data-folder-mode="normal"
                           aria-label="In path"
-                          title="Folder where new installers are copied after a successful build and shown in the installer list"
+                          title="Folder where new installers are saved in normal mode. The list reads from Output."
                         /><button
                           class="btn"
                           data-conflict

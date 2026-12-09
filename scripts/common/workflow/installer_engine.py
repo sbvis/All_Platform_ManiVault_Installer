@@ -1107,7 +1107,7 @@ def main() -> int:
             project = projects[profile]
         settings = {val(row, "Setting"): val(row, "Value") for row in table(book, "Settings")} if "Settings" in book.sheetnames else {}
         test_installer = str(settings.get("Test installer", "false")).lower() in {"true", "1", "yes"}
-        output_setting = "Test location" if test_installer else "Out path"
+        output_setting = "Test location" if test_installer else "In path"
         if settings.get(output_setting):
             if all_profiles:
                 for configured_project in projects.values():
