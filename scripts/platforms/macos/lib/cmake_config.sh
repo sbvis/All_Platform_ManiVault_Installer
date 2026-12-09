@@ -52,6 +52,10 @@ prepare_common_cmake_args() {
         "-DCMAKE_CXX_COMPILER=$CXX_BIN"
         "-DCMAKE_OSX_ARCHITECTURES=$ARCHS"
         "-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_MACOS_VERSION"
+        # Link targets with their install RPATH immediately. Otherwise CMake's
+        # install step rewrites Mach-O RPATHs, which fails on incremental
+        # universal builds when the install tree already has those paths.
+        -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON
         -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
         -G Ninja
     )
