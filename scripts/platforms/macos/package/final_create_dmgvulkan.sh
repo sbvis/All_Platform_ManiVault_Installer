@@ -141,6 +141,7 @@ FINDER_UI_RETRY_DELAY="${FINDER_UI_RETRY_DELAY:-3}" # Seconds between retries
 DMG_BACKGROUND_IMAGE="${DMG_BACKGROUND_IMAGE-$INSTALLER_MATERIALS/dmg-background.png}"
 ENABLE_DMG_BACKGROUND="${ENABLE_DMG_BACKGROUND:-true}"
 DMG_BACKGROUND_STATUS="uninitialized"
+DMG_LAYOUT_STATUS="uninitialized"
 APP_ICON_FILE="${APP_ICON_FILE-$INSTALLER_MATERIALS/appimage-cytosplore.icns}"
 MAIN_FOLDER_ICON_FILE="${MAIN_FOLDER_ICON_FILE:-$INSTALLER_MATERIALS/main-folder-icon.png}"
 LICENSE_DIR="${LICENSE_DIR-$INSTALLER_MATERIALS/license}"
@@ -339,7 +340,7 @@ final_summary() {
     echo "   Final app abs path check      : ${FINAL_ABS_STATUS:-unknown}"
     echo "   Plugins abs path check        : ${PLUGINS_ABS_STATUS:-not-run}"
     echo "   DMG background                : ${DMG_BACKGROUND_STATUS:-n/a}"
-    echo "   DMG layout (WxH / icon / margin): ${DMG_WIDTH}x${DMG_HEIGHT} / ${DMG_ICON_SIZE} / ${DMG_ICON_MARGIN}"
+    echo "   DMG layout                     : ${DMG_LAYOUT_STATUS:-unknown}"
     echo "   Customization folder         : ${CUSTOMIZATION_FOLDER_PRESENT:-n/a}"
     if [ -n "$FINAL_DMG_PATH" ] && [ -f "$FINAL_DMG_PATH" ]; then
         echo "   Final DMG                     : $FINAL_DMG_PATH"
@@ -1370,11 +1371,6 @@ create_dmg() {
         echo "❌ Expected Applications symlink missing: $volume_dir/Applications" >&2
         return 1
     fi
-    if ! command -v create-dmg >/dev/null 2>&1; then
-        echo "❌ create-dmg is not installed. Install with: brew install create-dmg" >&2
-        return 1
-    fi
-
     local profile_suffix="${PROFILE_NAME:-project}"
     FINAL_DMG_PATH="${SIGNING_OUTPUT_FILE:-$OUTPUT_DIR/${VOLUME_NAME}_${profile_suffix}_v${APP_VERSION}_$(date +'%Y%m%d_%H%M%S').dmg}"
     mkdir -p "$(dirname "$FINAL_DMG_PATH")" || return 1
@@ -1422,12 +1418,29 @@ create_dmg() {
         fi
     fi
 
-    echo "💿 Building DMG with create-dmg..."
-    if ! create-dmg "${dmg_args[@]}" "$temp_dmg" "$volume_dir"; then
-        echo "❌ create-dmg failed." >&2
-        rm -rf "$temp_root"
-        ACTIVE_DMG_TEMP_DIR=""
-        return 1
+    if command -v create-dmg >/dev/null 2>&1; then
+        DMG_LAYOUT_STATUS="customized (${DMG_WIDTH}x${DMG_HEIGHT})"
+        echo "💿 Building customized DMG with create-dmg..."
+        if ! create-dmg "${dmg_args[@]}" "$temp_dmg" "$volume_dir"; then
+            echo "❌ create-dmg failed." >&2
+            rm -rf "$temp_root"
+            ACTIVE_DMG_TEMP_DIR=""
+            return 1
+        fi
+    else
+        DMG_LAYOUT_STATUS="standard (create-dmg unavailable)"
+        if [ "$DMG_BACKGROUND_STATUS" = "applied" ]; then
+            DMG_BACKGROUND_STATUS="not-applied (native hdiutil fallback)"
+        fi
+        echo "⚠️ create-dmg is unavailable; using macOS hdiutil with a standard Finder layout."
+        echo "   Install with 'brew install create-dmg' to apply the configured background and icon positions."
+        if ! hdiutil create -volname "$VOLUME_NAME" -srcfolder "$volume_dir" \
+            -format "$DMG_FORMAT" -fs HFS+ "$temp_dmg"; then
+            echo "❌ hdiutil could not create the DMG." >&2
+            rm -rf "$temp_root"
+            ACTIVE_DMG_TEMP_DIR=""
+            return 1
+        fi
     fi
 
     if [ ! -s "$temp_dmg" ] || ! hdiutil verify "$temp_dmg" >/dev/null; then
