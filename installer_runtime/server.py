@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import concurrent.futures
+from collections import deque
 import filecmp
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
 import os
+from pathlib import Path
 import re
 import signal
 import shutil
@@ -23,27 +26,19 @@ import urllib.request
 import webbrowser
 import zipfile
 from threading import Thread
-
-from pathlib import Path
-ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
-sys.path.insert(0, str(ROOT))
-from installer_runtime.common import locking as fcntl
-from installer_runtime.common.platform import target_architecture, host, installer_suffixes, open_folder, process_tree, choose_folder, process_alive as pid_is_alive, stop_command
-from collections import deque
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
 sys.path.insert(0, str(ROOT))
+from installer_runtime.common import locking as fcntl  # noqa: E402
+from installer_runtime.common.platform import target_architecture, host, installer_suffixes, open_folder, process_tree, choose_folder, process_alive as pid_is_alive, stop_command  # noqa: E402
 sys.path.insert(0, str(ROOT / "scripts/common/profiles"))
-from installer_runtime.common.instances import discover as discover_instances, shutdown_lock, validate_shutdown
-from installer_runtime.common.project_requirements import evaluate as evaluate_readiness, update_requirements
-from installer_runtime.common.dependency_config import VERSION_VARIABLES, entries_from_rows, receipts, identity, save_receipt, version_environment
-from installer_runtime.common.database import load_database, append_log_row, save_database, ensure_log_schema
-from profile_registry import remove_profile_file, write_managed_profile
+from installer_runtime.common.instances import discover as discover_instances, shutdown_lock, validate_shutdown  # noqa: E402
+from installer_runtime.common.project_requirements import evaluate as evaluate_readiness, update_requirements  # noqa: E402
+from installer_runtime.common.dependency_config import VERSION_VARIABLES, entries_from_rows, receipts, identity, save_receipt, version_environment  # noqa: E402
+from installer_runtime.common.database import load_database, append_log_row, save_database, ensure_log_schema  # noqa: E402
+from profile_registry import remove_profile_file, write_managed_profile  # noqa: E402
 
 DB = ROOT / "installer_database" / "projects.json"
 ENGINE = ROOT / "scripts/common/workflow" / "installer_engine.py"
@@ -1413,6 +1408,15 @@ def add_entry(payload: dict[str, Any]) -> None:
             shutil.copytree(source_assets, destination_assets)
         elif not destination_assets.is_dir():
             raise ValueError(f"The installer materials path for ‘{profile}’ exists and is not a folder.")
+        else:
+            def copy_missing_file(source: str, destination: str) -> str:
+                if Path(destination).exists():
+                    return destination
+                return shutil.copy2(source, destination)
+
+            shutil.copytree(source_assets, destination_assets, dirs_exist_ok=True, copy_function=copy_missing_file)
+        for platform_name in ("macos", "linux", "windows"):
+            (destination_assets / platform_name).mkdir(exist_ok=True)
         saved = False
         try:
             with DB_LOCK:

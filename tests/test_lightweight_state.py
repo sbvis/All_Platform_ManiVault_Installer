@@ -5,7 +5,8 @@ from installer_runtime import server as app
 class LightweightStateTests(unittest.TestCase):
     def request(self,path):
         handler=object.__new__(app.Handler);handler.path=path;handler.send_json=MagicMock()
-        rows=lambda name: [{'Run ID':'r1','Profile ID':'p','Status':'succeeded'}] if name=='Runs' else []
+        def rows(name):
+            return [{'Run ID':'r1','Profile ID':'p','Status':'succeeded'}] if name=='Runs' else []
         with patch.dict(app.APP_STATE,{'process':None,'run_id':''}),patch.object(app,'external_live_run',return_value=None),patch.object(app,'read_rows',side_effect=rows),patch.object(app,'read_settings',return_value={}),patch.object(app,'dependency_catalog',return_value={'items':[]}),patch.object(app,'evaluate_readiness',return_value=[]),patch.object(app,'logs_for_run',return_value=[{'Message':'test'}]) as logs,patch.object(app,'log_revision',return_value='rev1'):
             handler.handle_get()
         return handler.send_json.call_args.args[0],logs

@@ -25,12 +25,12 @@ from typing import Any
 
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
 sys.path.insert(0, str(ROOT))
-from installer_runtime.common.platform import host, process_tree, target_architecture
-from installer_runtime.common.performance import automatic_jobs
-from installer_runtime.common.dependency_config import version_environment
-from installer_runtime.common.system_install import inspect_system_install
-from installer_runtime.common.portable_paths import display_text, portable_path
-from installer_runtime.common.database import load_database as open_database_store, append_log_row, save_database, ensure_log_schema
+from installer_runtime.common.platform import host, process_tree, target_architecture  # noqa: E402
+from installer_runtime.common.performance import automatic_jobs  # noqa: E402
+from installer_runtime.common.dependency_config import version_environment  # noqa: E402
+from installer_runtime.common.system_install import inspect_system_install  # noqa: E402
+from installer_runtime.common.portable_paths import display_text, portable_path  # noqa: E402
+from installer_runtime.common.database import load_database as open_database_store, append_log_row, save_database, ensure_log_schema  # noqa: E402
 
 DB = ROOT / "installer_database" / "projects.json"
 SCRIPTS = ROOT / "scripts"

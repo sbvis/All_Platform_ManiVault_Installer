@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
 sys.path.insert(0, str(ROOT))
-from installer_runtime.common.dependency_config import manifest_data, enabled_closure
+from installer_runtime.common.dependency_config import manifest_data, enabled_closure  # noqa: E402
 SCRIPTS_ROOT = ROOT / "scripts"
 LIBRARIES_ROOT = Path(os.environ.get("LIBRARIES_ROOT", ROOT / "libraries")).expanduser().resolve()
 
