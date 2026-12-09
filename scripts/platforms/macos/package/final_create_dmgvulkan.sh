@@ -1179,9 +1179,8 @@ dedupe_rpaths() { # file
     # A universal binary reports each RPATH once per architecture. Deduplicate
     # each slice independently so install_name_tool never removes or adds a
     # path that is still present in another slice.
-    local archs arch path paths seen before_count after_count
+    local archs arch path paths seen before_count after_count made_writable=false
     archs=$(lipo -archs "$bin" 2>/dev/null) || return 0
-    chmod u+w "$bin" 2>/dev/null || true
     for arch in $archs; do
         paths=$(otool -arch "$arch" -l "$bin" 2>/dev/null | awk '/LC_RPATH/{getline;getline;print $2}') || true
         [ -n "$paths" ] || continue
@@ -1192,6 +1191,10 @@ dedupe_rpaths() { # file
             [ -n "$path" ] || continue
             before_count=$((before_count + 1))
             if printf '%s\n' "$seen" | grep -Fqx -- "$path"; then
+                if [ "$made_writable" != true ]; then
+                    chmod u+w "$bin" 2>/dev/null || true
+                    made_writable=true
+                fi
                 install_name_tool -arch "$arch" -delete_rpath "$path" "$bin" 2>/dev/null || true
             else
                 seen="${seen}${seen:+$'\n'}$path"
