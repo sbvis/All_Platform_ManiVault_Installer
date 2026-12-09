@@ -49,6 +49,34 @@ void g() {
             with self.assertRaisesRegex(RuntimeError, 'did not recognize'):
                 patch_source(plugin)
 
+    def test_xsc_openmp_patch_finds_moved_source_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            plugin = Path(temporary)
+            source = plugin / 'src/pointdata/PointDataRanges.hpp'
+            trait = plugin / 'src/exploration/GeneTraits.inl'
+            source.parent.mkdir(parents=True)
+            trait.parent.mkdir(parents=True)
+            source.write_text(
+                'const auto [begin, end] = jobs[job];\n', encoding='utf-8')
+            trait.write_text(
+                'for (const auto& [name, column] : matrix.geneIndex) {\n',
+                encoding='utf-8')
+
+            self.assertTrue(patch_source(plugin))
+            self.assertIn('const auto jobRange = jobs[job];',
+                          source.read_text(encoding='utf-8'))
+            self.assertIn('const auto& name = geneEntry.first;',
+                          trait.read_text(encoding='utf-8'))
+
+    def test_xsc_openmp_patch_is_not_required_when_target_code_is_absent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            plugin = Path(temporary)
+            (plugin / 'src').mkdir()
+            (plugin / 'src/OtherPluginCode.h').write_text(
+                'void unrelated();\n', encoding='utf-8')
+
+            self.assertFalse(patch_source(plugin))
+
 
 if __name__ == '__main__':
     unittest.main()

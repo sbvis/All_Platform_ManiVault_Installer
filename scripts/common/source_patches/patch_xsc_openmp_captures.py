@@ -19,26 +19,52 @@ REPLACEMENTS = (
         '            const auto column = geneEntry.second;'),
 )
 
+SOURCE_SUFFIXES = {'.c', '.cc', '.cpp', '.cxx', '.h', '.hh', '.hpp', '.hxx', '.inl', '.mm'}
+
+
+def find_pattern_files(plugin_root: Path, pattern: str) -> list[Path]:
+    """Find source files containing a target when upstream renames/moves it."""
+    matches = []
+    for path in plugin_root.rglob('*'):
+        if not path.is_file() or path.suffix.lower() not in SOURCE_SUFFIXES:
+            continue
+        if '.git' in path.parts:
+            continue
+        try:
+            if pattern in path.read_text(encoding='utf-8'):
+                matches.append(path)
+        except (OSError, UnicodeDecodeError):
+            continue
+    return sorted(matches)
+
 
 def patch_source(plugin_root: Path) -> bool:
+    if not plugin_root.is_dir():
+        raise RuntimeError(f'XSC plugin source directory does not exist: {plugin_root}')
     changed = False
     for candidates, original, replacement in REPLACEMENTS:
-        path = next((plugin_root / relative for relative in candidates
-                     if (plugin_root / relative).is_file()), None)
-        if path is None:
-            expected = ' or '.join(str(plugin_root / relative) for relative in candidates)
-            raise RuntimeError(f'XSC OpenMP compatibility patch cannot find {expected}.')
-        content = path.read_text(encoding='utf-8')
-        count = content.count(original)
-        if count == 0:
-            if replacement not in content:
+        expected_paths = [plugin_root / relative for relative in candidates
+                          if (plugin_root / relative).is_file()]
+        # Search by code as well as by the historical path. Upstream has moved
+        # these declarations between headers across pinned revisions.
+        paths = find_pattern_files(plugin_root, original)
+        if not paths:
+            if any(replacement in path.read_text(encoding='utf-8')
+                   for path in expected_paths):
+                continue
+            if expected_paths:
                 raise RuntimeError(
-                    f'XSC OpenMP compatibility patch did not recognize {path}; '
+                    f'XSC OpenMP compatibility patch did not recognize {expected_paths[0]}; '
                     'review the pinned source before updating this patch.'
                 )
+            # The pinned upstream revision may have removed the vulnerable
+            # construct entirely, in which case this workaround is not needed.
             continue
-        path.write_text(content.replace(original, replacement), encoding='utf-8', newline='')
-        changed = True
+
+        for path in paths:
+            content = path.read_text(encoding='utf-8')
+            path.write_text(content.replace(original, replacement), encoding='utf-8', newline='')
+            changed = True
     return changed
 
 
@@ -47,8 +73,10 @@ def main() -> int:
     parser.add_argument('plugin_root', type=Path)
     args = parser.parse_args()
     changed = patch_source(args.plugin_root)
-    print('Applied XSC Apple Clang/OpenMP compatibility patch.' if changed
-          else 'XSC Apple Clang/OpenMP compatibility patch is already present.')
+    if changed:
+        print('Applied XSC Apple Clang/OpenMP compatibility patch.')
+    else:
+        print('XSC Apple Clang/OpenMP compatibility patch is already present or not needed for this source revision.')
     return 0
 
 
