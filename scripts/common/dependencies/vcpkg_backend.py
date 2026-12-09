@@ -14,10 +14,10 @@ import uuid
 
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
 sys.path.insert(0, str(ROOT))
-from installer_runtime.common import locking as fcntl
-from installer_runtime.common.dependency_config import manifest_data, version_environment
-from installer_runtime.common.performance import automatic_jobs, vcpkg_parallelism
-from installer_runtime.common.system_install import inspect_system_install
+from installer_runtime.common import locking as fcntl  # noqa: E402
+from installer_runtime.common.dependency_config import manifest_data, version_environment  # noqa: E402
+from installer_runtime.common.performance import automatic_jobs, vcpkg_parallelism  # noqa: E402
+from installer_runtime.common.system_install import inspect_system_install  # noqa: E402
 
 BASELINE = 'afa249f12f52ed8a3b919f195495ba8b330288d1'
 REPOSITORY = 'https://github.com/microsoft/vcpkg.git'

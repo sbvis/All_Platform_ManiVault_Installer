@@ -15,15 +15,15 @@ import urllib.request
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts/common/dependencies'))
-from installer_runtime.common.platform import host, architecture, target_architecture
-from installer_runtime.common.performance import automatic_jobs, vcpkg_parallelism
-from installer_runtime.common.dependency_config import manifest_data, identity
-from vcpkg_backend import bootstrap, dependency_order
-from scripts.common.filesystem import remove_tree
-from installer_runtime.common.system_install import inspect_system_install
-from scripts.common.operation_lock import dependency_operation
-from scripts.platforms.windows.packaging import WindowsPackaging
-from scripts.platforms.linux.packaging import LinuxPackaging
+from installer_runtime.common.platform import host, architecture, target_architecture  # noqa: E402
+from installer_runtime.common.performance import automatic_jobs, vcpkg_parallelism  # noqa: E402
+from installer_runtime.common.dependency_config import manifest_data, identity  # noqa: E402
+from vcpkg_backend import bootstrap, dependency_order  # noqa: E402
+from scripts.common.filesystem import remove_tree  # noqa: E402
+from installer_runtime.common.system_install import inspect_system_install  # noqa: E402
+from scripts.common.operation_lock import dependency_operation  # noqa: E402
+from scripts.platforms.windows.packaging import WindowsPackaging  # noqa: E402
+from scripts.platforms.linux.packaging import LinuxPackaging  # noqa: E402
 
 PORTS = {'openssl': ['openssl'], 'lz4': ['lz4'], 'flann': ['flann'], 'hdf5-zlib': ['hdf5', 'zlib'],
          'fmt': ['fmt'], 'glfw': ['glfw3'], 'qads': ['qt-advanced-docking-system'],

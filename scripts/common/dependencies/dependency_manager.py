@@ -16,10 +16,10 @@ from pathlib import Path
 
 ROOT = next(parent for parent in Path(__file__).resolve().parents if (parent / ".manivault-root").is_file())
 sys.path.insert(0, str(ROOT))
-from installer_runtime.common import locking as fcntl
-from installer_runtime.common.dependency_config import manifest_data, version_environment, receipts, identity, save_receipt
-from installer_runtime.common.platform import host
-from installer_runtime.common.system_install import inspect_system_install
+from installer_runtime.common import locking as fcntl  # noqa: E402
+from installer_runtime.common.dependency_config import manifest_data, version_environment, receipts, identity, save_receipt  # noqa: E402
+from installer_runtime.common.platform import host  # noqa: E402
+from installer_runtime.common.system_install import inspect_system_install  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SCRIPTS_ROOT = ROOT / "scripts"

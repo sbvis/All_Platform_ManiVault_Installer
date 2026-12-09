@@ -14,10 +14,10 @@ import sys
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / '.manivault-root').is_file())
 sys.path.insert(0, str(ROOT))
-from installer_runtime.common.platform import host, installer_suffixes
-from installer_runtime.common.signing.credentials import CredentialStore
-from scripts.common.packaging import publish_installer
-from scripts.common.signing.runner import SigningRunner
+from installer_runtime.common.platform import host, installer_suffixes  # noqa: E402
+from installer_runtime.common.signing.credentials import CredentialStore  # noqa: E402
+from scripts.common.packaging import publish_installer  # noqa: E402
+from scripts.common.signing.runner import SigningRunner  # noqa: E402
 
 
 def environment(path: Path):
