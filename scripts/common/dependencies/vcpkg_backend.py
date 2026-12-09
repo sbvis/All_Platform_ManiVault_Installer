@@ -426,6 +426,19 @@ def main() -> int:
     env = dict(os.environ, VCPKG_DISABLE_METRICS='1', VCPKG_MAX_CONCURRENCY=str(port_jobs),
                BUILD_JOBS=str(compiler_jobs), CMAKE_BUILD_PARALLEL_LEVEL=str(compiler_jobs))
     env = macos_compiler_environment(env)
+    if sys.platform == 'darwin' and not env.get('VCPKG_FORCE_DOWNLOADED_BINARIES'):
+        # macOS builds already require CMake and Ninja on PATH. Reuse those
+        # host tools instead of making vcpkg download its bundled copies;
+        # those downloads can fail independently of the dependency archives
+        # (for example, curl error 92 from GitHub's HTTP/2 stream).
+        missing_tools = [name for name in ('cmake', 'ninja') if shutil.which(name, path=env.get('PATH')) is None]
+        if missing_tools:
+            raise RuntimeError(
+                'macOS dependency builds require CMake and Ninja on PATH. '
+                'Install them with `brew install cmake ninja`, then retry. '
+                'Missing: ' + ', '.join(missing_tools)
+            )
+        env['VCPKG_FORCE_SYSTEM_BINARIES'] = '1'
     env.pop('VCPKG_FEATURE_FLAGS', None)
     if args.force:
         env['MANIVAULT_VCPKG_FORCE'] = '1'
