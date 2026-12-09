@@ -168,6 +168,7 @@ let buildSection = localStorage.getItem("buildSection") || "workflow";
 let formSaving = false;
 let state = {},
   selectedRun = "",
+  runDetailPinned = false,
   selectedRecord = null,
   lastStatusKey = "",
   folderDirty = false,
@@ -288,26 +289,43 @@ function compactPath(value) {
     : path || "Not set";
 }
 function folderField(name) {
-  return document.getElementById(name === "Out path" ? "pathOut" : "pathIn");
+  return document.getElementById({
+    "Out path": "pathOut",
+    "In path": "pathIn",
+    "Test location": "pathTest",
+  }[name]);
+}
+function updateFolderModeControls() {
+  const testMode = $("#testInstaller")?.checked || false;
+  const busy = Boolean(state.live?.active);
+  document.querySelectorAll("[data-folder-mode]").forEach((el) => {
+    el.disabled = busy || (el.dataset.folderMode === "test" ? !testMode : testMode);
+  });
+  if ($("#testInstaller")) $("#testInstaller").disabled = busy;
 }
 function drawFolderSettings() {
-  for (const name of ["Out path", "In path"]) {
+  if (!folderDirty && $("#testInstaller"))
+    $("#testInstaller").checked = state.settings?.["Test installer"] === "true";
+  for (const name of ["Out path", "In path", "Test location"]) {
     const field = folderField(name);
     if (field && !folderDirty) {
       field.value = state.settings?.[name] || "";
       field.title = state.settings?.[name] || name;
     }
   }
+  updateFolderModeControls();
   $("#saveFolders").disabled = Boolean(state.live?.active) || !folderDirty;
 }
 function renderInstallers(items, settings) {
   installerItems = items || [];
-  const out = settings?.["Out path"] || "";
-  $("#pathSummary").textContent = `installers from ${compactPath(out)}`;
-  $("#pathSummary").title = out;
+  const testMode = settings?.["Test installer"] === "true";
+  const listPath = testMode ? settings?.["Test location"] : settings?.["In path"];
+  $("#pathSummary").textContent = `installers in ${compactPath(listPath || "")}`;
+  $("#pathSummary").title = listPath || "";
   drawInstallerList();
 }
 function drawInstallerList() {
+  const destinationName = state.settings?.["Test installer"] === "true" ? "Test location" : "Copy to folder";
   const query = ($("#installerSearch")?.value || "").trim().toLowerCase(),
     sort = $("#installerSort")?.value || "newest",
     items = installerItems.filter((item) =>
@@ -339,12 +357,12 @@ function drawInstallerList() {
     ? items
         .map(
           (i) =>
-            `<div class="run installer-selection-row ${managerSelections.installers.selected.has(i.id) ? "selected" : ""}" role="option" tabindex="0" data-selection-kind="installers" data-selection-key="${esc(i.id)}" onclick="selectManagerRow(event,'installers',${esc(JSON.stringify(i.id))})" onkeydown="selectManagerRow(event,'installers',${esc(JSON.stringify(i.id))})">${selectionMarkup("installers",i)}<span class="run-name" title="${esc(i.project)} · ${esc(i.version || "Installer")}">${esc(i.project)} · ${esc(i.version || "Installer")}</span><span><a class="btn" href="/download?id=${encodeURIComponent(i.id)}" title="Download ${esc(i.name)}">Download</a> ${i.signatureAvailable ? `<a class="btn" href="/download?id=${encodeURIComponent(i.id)}&part=signature">Signature</a>` : ""} ${i.publicKeyAvailable ? `<a class="btn" href="/download?id=${encodeURIComponent(i.id)}&part=public-key">Public key</a>` : ""} <button class="btn" data-conflict title="Copy this installer to the configured In path" onclick="copyInstaller('${esc(i.id)}')">Copy</button> <button class="btn danger" data-conflict title="Delete this installer file" onclick="deleteInstaller('${esc(i.id)}')">Delete</button></span><span class="run-date" title="${esc(i.name)}">${esc(i.name)} · ${esc(i.size)} · ${i.signed ? i.notarized ? "Signed & notarized · " : "Signed · " : ""}${esc(dateLabel(i.modified))}</span><span></span></div>`,
+            `<div class="run installer-selection-row ${managerSelections.installers.selected.has(i.id) ? "selected" : ""}" role="option" tabindex="0" data-selection-kind="installers" data-selection-key="${esc(i.id)}" onclick="selectManagerRow(event,'installers',${esc(JSON.stringify(i.id))})" onkeydown="selectManagerRow(event,'installers',${esc(JSON.stringify(i.id))})">${selectionMarkup("installers",i)}<span class="run-name" title="${esc(i.project)} · ${esc(i.version || "Installer")}">${esc(i.project)} · ${esc(i.version || "Installer")}</span><span><a class="btn" href="/download?id=${encodeURIComponent(i.id)}" title="Download ${esc(i.name)}">Download</a> ${i.signatureAvailable ? `<a class="btn" href="/download?id=${encodeURIComponent(i.id)}&part=signature">Signature</a>` : ""} ${i.publicKeyAvailable ? `<a class="btn" href="/download?id=${encodeURIComponent(i.id)}&part=public-key">Public key</a>` : ""} <button class="btn danger" data-conflict title="Delete this installer file" onclick="deleteInstaller('${esc(i.id)}')">Delete</button></span><span class="run-date" title="${esc(i.name)}">${esc(i.name)} · ${esc(i.size)} · ${i.signed ? i.notarized ? "Signed & notarized · " : "Signed · " : ""}${esc(dateLabel(i.modified))}</span><span></span></div>`,
         )
         .join("")
     : installerItems.length
       ? '<div class="empty">No installers match your search. Clear the search to see all files.</div>'
-      : '<div class="empty">No installers found in the configured Out path. Choose a different folder above, or create an installer.</div>';
+      : `<div class="empty">No installers found in the configured ${destinationName}. Create an installer or choose a different folder above.</div>`;
   container.scrollTop = oldScroll;
 }
 async function refreshInstallers() {
@@ -372,6 +390,8 @@ async function saveFolderSettings() {
     const values = {
       "Out path": folderField("Out path").value,
       "In path": folderField("In path").value,
+      "Test installer": $("#testInstaller").checked ? "true" : "false",
+      "Test location": folderField("Test location").value,
     };
     state.settings = await api("/api/settings", {
       method: "POST",
@@ -382,7 +402,9 @@ async function saveFolderSettings() {
     message(
       "Installer folders saved",
       "success",
-      "New installers will use these Out and In paths",
+      state.settings["Test installer"] === "true"
+        ? `Test installers are built and listed in ${state.settings["Test location"]}; Output and Copy to are bypassed`
+        : "New installers are built in Output, copied to Copy to, and listed from Copy to",
     );
     await refreshInstallers();
   } catch (e) {
@@ -404,6 +426,7 @@ async function runAction(action) {
         verboseBuild: $("#verboseBuild").checked,
       }),
     });
+    runDetailPinned = false;
     message(
       `${actionData.find((x) => x[1] === action)[0]} is running`,
       "running",
@@ -543,6 +566,7 @@ function setBusy(busy) {
       el.dataset.idleDisabled === "true" ||
       (busy && !el.hasAttribute("data-safe-while-busy"));
   });
+  updateFolderModeControls();
   document.querySelectorAll("a.btn").forEach((el) => {
     if (el.dataset.idleTabindex === undefined)
       el.dataset.idleTabindex = el.getAttribute("tabindex") || "";
@@ -741,7 +765,7 @@ function selectActivityRun(event, id, checked) {
   if (event.type === "keydown" && ![" ", "Enter"].includes(event.key)) return;
   if (event.type === "keydown" || (event.shiftKey && typeof checked !== "boolean")) event.preventDefault();
   toggleRunSelection(id, typeof checked === "boolean" ? checked : !runSelections.has(id), event);
-  selectRun(id);
+  selectRun(id, true);
 }
 function selectFinishedRuns() {
   (state.runs || []).filter(runIsFinished).forEach((row) => runSelections.add(String(row["Run ID"])));
@@ -782,7 +806,8 @@ function drawRuns() {
   }
   updateRunSelectionUI();
 }
-async function selectRun(id) {
+async function selectRun(id, userSelected = false) {
+  if (userSelected) runDetailPinned = true;
   selectedRun = id;
   selectedRecord = (state.runs || []).find((r) => r["Run ID"] === id);
   drawRuns();
@@ -1091,7 +1116,7 @@ function updateProject() {
     ? recent
         .map(
           (run) =>
-            `<button class="recent-run" onclick="showView('activity');selectRun('${esc(run["Run ID"])}')"><span>${esc(run.Action)}</span><small>${esc(dateLabel(run["Started UTC"]))}</small><span class="badge ${tag(run.Status)}">${esc(run.Status)}</span></button>`,
+            `<button class="recent-run" onclick="showView('activity');selectRun('${esc(run["Run ID"])}',true)"><span>${esc(run.Action)}</span><small>${esc(dateLabel(run["Started UTC"]))}</small><span class="badge ${tag(run.Status)}">${esc(run.Status)}</span></button>`,
         )
         .join("")
     : '<div class="empty">No builds yet.</div>';
@@ -1946,7 +1971,7 @@ async function refresh() {
         (run) => run["Run ID"] === old,
       );
       const nextRunId =
-        activeRunId ||
+        (!runDetailPinned && activeRunId) ||
         (selectedStillExists
           ? old
           : state.runs?.at(-1)?.["Run ID"] || "");
@@ -2088,6 +2113,7 @@ function showView(view) {
     $("#detail").dataset.signature = "";
   }
   currentView = view;
+  if (view === "installers") refreshInstallers();
   const context = {
     build: [
       "Build workflow",
@@ -2096,7 +2122,7 @@ function showView(view) {
       )?.["Display name"] || "Selected project",
     ],
     dependencies: ["Dependencies", "Shared across all projects"],
-    installers: ["Installers", "Workspace output"],
+    installers: ["Installers", "Configured Copy to folder"],
     activity: ["Activity", "All projects and workspace operations"],
   }[view];
   document.body.dataset.view = view;
@@ -2628,6 +2654,11 @@ document.addEventListener("input", (event) => {
     $("#saveFolders").disabled = Boolean(state.live?.active);
   }
 });
+function testInstallerChanged() {
+  folderDirty = true;
+  updateFolderModeControls();
+  $("#saveFolders").disabled = Boolean(state.live?.active);
+}
 function closeDialog() {
   if (formSaving) return;
   if (dialogKind === "signing") signingDraft = null;

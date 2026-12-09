@@ -14,6 +14,16 @@
       "Setting": "In path",
       "Value": "installer_inbox",
       "Description": "Installer copies"
+    },
+    {
+      "Setting": "Test installer",
+      "Value": "false",
+      "Description": "Test installer mode"
+    },
+    {
+      "Setting": "Test location",
+      "Value": "test_installer",
+      "Description": "Installer test output"
     }
   ]
 }

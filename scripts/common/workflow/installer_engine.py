@@ -1106,12 +1106,14 @@ def main() -> int:
         else:
             project = projects[profile]
         settings = {val(row, "Setting"): val(row, "Value") for row in table(book, "Settings")} if "Settings" in book.sheetnames else {}
-        if settings.get("Out path"):
+        test_installer = str(settings.get("Test installer", "false")).lower() in {"true", "1", "yes"}
+        output_setting = "Test location" if test_installer else "Out path"
+        if settings.get(output_setting):
             if all_profiles:
                 for configured_project in projects.values():
-                    configured_project["DMG output directory"] = settings["Out path"]
+                    configured_project["DMG output directory"] = settings[output_setting]
             else:
-                project["DMG output directory"] = settings["Out path"]
+                project["DMG output directory"] = settings[output_setting]
         if not all_profiles and not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", val(project, "App version")):
             raise ValueError("App version must follow semantic versioning, such as 1.2.3 or 1.2.3-beta.1")
         dependency_path = runtime_dir / "dependencies.json"

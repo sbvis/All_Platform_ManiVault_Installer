@@ -782,6 +782,15 @@ input[readonly] {
   color: var(--muted);
   margin-bottom: 6px;
 }
+.folder-mode-toggle label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.folder-mode-toggle input {
+  accent-color: var(--accent);
+}
 .folder-input-row,
 .path-field,
 .ref-picker {

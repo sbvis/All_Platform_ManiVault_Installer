@@ -151,7 +151,10 @@ EXCLUDED_PLUGINS="${EXCLUDED_PLUGINS:-}"
 # DMG window & icon layout configuration (ported positioning logic)
 # Override any of these via environment before running script.
 DMG_WIDTH="${DMG_WIDTH:-527}"
-DMG_HEIGHT="${DMG_HEIGHT:-429}"
+# The background artwork is 527x429. Finder's title, toolbar, and status bars
+# take additional vertical space outside the artwork viewport.
+DMG_CONTENT_HEIGHT="${DMG_CONTENT_HEIGHT:-429}"
+DMG_HEIGHT="${DMG_HEIGHT:-549}"
 DMG_ICON_SIZE="${DMG_ICON_SIZE:-96}"
 DMG_ICON_MARGIN="${DMG_ICON_MARGIN:-60}"
 
@@ -1391,7 +1394,7 @@ create_dmg() {
 
     local left_x=$((DMG_ICON_MARGIN + 80))
     local right_x=$((DMG_WIDTH - DMG_ICON_SIZE - DMG_ICON_MARGIN))
-    local center_y=$(((DMG_HEIGHT / 2) - 20))
+    local center_y=$(((DMG_CONTENT_HEIGHT / 2) - 20))
 
     local dmg_args=(
         --volname "$VOLUME_NAME"

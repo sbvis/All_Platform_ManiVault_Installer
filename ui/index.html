@@ -406,7 +406,7 @@
                     class="btn icon-action"
                     aria-label="Refresh installers"
                     data-safe-while-busy
-                    title="Refresh installers from the configured Out path"
+                    title="Refresh installers from the configured Copy to folder"
                     onclick="refreshInstallers()"
                   >
                     ↻
@@ -432,6 +432,19 @@
                     </button>
                   </div>
                   <div class="folder-grid">
+                    <div class="folder-field folder-mode-toggle">
+                      <label for="testInstaller">
+                        <input
+                          id="testInstaller"
+                          type="checkbox"
+                          data-conflict
+                          aria-label="Test installer"
+                          onchange="testInstallerChanged()"
+                        />
+                        Test installer
+                      </label>
+                      <div class="small">When checked, installers are built and listed in Test location. Output and Copy to are ignored.</div>
+                    </div>
                     <div class="folder-field">
                       <label for="pathOut">Output</label>
                       <div class="folder-input-row">
@@ -439,11 +452,13 @@
                           class="folder-path"
                           id="pathOut"
                           data-conflict
+                          data-folder-mode="normal"
                           aria-label="Out path"
-                          title="Folder where installers are created and listed"
+                          title="Folder where installers are created before being copied to the Copy to folder"
                         /><button
                           class="btn"
                           data-conflict
+                          data-folder-mode="normal"
                           type="button"
                           title="Choose Out path"
                           aria-label="Choose Out path"
@@ -453,6 +468,7 @@
                         ><button
                           class="btn"
                           data-conflict
+                          data-folder-mode="normal"
                           type="button"
                           title="Open Out path"
                           aria-label="Open Out path"
@@ -469,11 +485,13 @@
                           class="folder-path"
                           id="pathIn"
                           data-conflict
+                          data-folder-mode="normal"
                           aria-label="In path"
-                          title="Folder where each new installer is copied after a successful build"
+                          title="Folder where new installers are copied after a successful build and shown in the installer list"
                         /><button
                           class="btn"
                           data-conflict
+                          data-folder-mode="normal"
                           type="button"
                           title="Choose In path"
                           aria-label="Choose In path"
@@ -483,10 +501,44 @@
                         ><button
                           class="btn"
                           data-conflict
+                          data-folder-mode="normal"
                           type="button"
                           title="Open In path"
                           aria-label="Open In path"
                           onclick="openPath('In path')"
+                        >
+                          ↗
+                        </button>
+                      </div>
+                    </div>
+                    <div class="folder-field">
+                      <label for="pathTest">Test location</label>
+                      <div class="folder-input-row">
+                        <input
+                          class="folder-path"
+                          id="pathTest"
+                          data-conflict
+                          data-folder-mode="test"
+                          aria-label="Test location"
+                          title="Folder used for both creating and listing test installers"
+                        /><button
+                          class="btn"
+                          data-conflict
+                          data-folder-mode="test"
+                          type="button"
+                          title="Choose Test location"
+                          aria-label="Choose Test location"
+                          onclick="browsePath('Test location')"
+                        >
+                          Choose</button
+                        ><button
+                          class="btn"
+                          data-conflict
+                          data-folder-mode="test"
+                          type="button"
+                          title="Open Test location"
+                          aria-label="Open Test location"
+                          onclick="openPath('Test location')"
                         >
                           ↗
                         </button>

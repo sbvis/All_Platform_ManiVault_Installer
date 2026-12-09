@@ -118,7 +118,7 @@ TABLE_FILES = {
     "Logs": "local/logs.json",
 }
 EMPTY_TABLES = {
-    "Settings": [["Setting", "Value", "Description"], ["Out path", "application", "Installer output"], ["In path", "installer_inbox", "Installer copies"]],
+    "Settings": [["Setting", "Value", "Description"], ["Out path", "application", "Installer output"], ["In path", "installer_inbox", "Installer copies"], ["Test installer", "false", "Test installer mode"], ["Test location", "test_installer", "Installer test output"]],
     "Runs": [["Run ID", "Profile ID", "Action", "Started UTC", "Finished UTC", "Status", "DMG path", "Summary"]],
     "Logs": [["Timestamp UTC", "Run ID", "Profile ID", "Level", "Stage", "Message"]],
 }

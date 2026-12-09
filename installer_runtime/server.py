@@ -367,7 +367,9 @@ def saved_path_matches(value, files):
 
 def public_folder_settings(values=None):
     from installer_runtime.common.portable_paths import display_path
-    return {key: display_path(value, ROOT) for key, value in (values or read_settings()).items()}
+    settings = values or read_settings()
+    return {key: str(value).lower() if key == "Test installer" else display_path(value, ROOT)
+            for key, value in settings.items()}
 
 
 def public_deletion_plan(plan):
@@ -380,6 +382,8 @@ def read_settings() -> dict[str, str]:
     defaults = {
         "Out path": str(ROOT / "application"),
         "In path": str(ROOT / "installer_inbox"),
+        "Test installer": "false",
+        "Test location": str(ROOT / "test_installer"),
     }
     with DB_LOCK:
         workbook = open_database()
@@ -402,11 +406,12 @@ def read_settings() -> dict[str, str]:
                 values[key] = value
                 from installer_runtime.common.portable_paths import portable_path
                 stored = portable_path(value, ROOT)
-                sheet.append([key, stored, "Installer folder path"])
+                description = "Test installer mode" if key == "Test installer" else "Installer folder path"
+                sheet.append([key, stored if key != "Test installer" else value, description])
                 changed = True
         from installer_runtime.common.portable_paths import portable_path
         for row in range(2, sheet.max_row + 1):
-            if str(sheet.cell(row, 1).value) in defaults:
+            if str(sheet.cell(row, 1).value) in {"Out path", "In path", "Test location"}:
                 original = str(sheet.cell(row, 2).value or "")
                 portable = portable_path(original, ROOT)
                 if original != portable:
@@ -415,7 +420,7 @@ def read_settings() -> dict[str, str]:
         if changed:
             save_database(workbook, DB)
         workbook.close()
-    for key in defaults:
+    for key in ("Out path", "In path", "Test location"):
         path = Path(values[key]).expanduser()
         if not path.is_absolute():
             values[key] = str(ROOT / path)
@@ -424,7 +429,7 @@ def read_settings() -> dict[str, str]:
 
 def save_settings(values: dict[str, Any]) -> dict[str, str]:
     saved: dict[str, str] = {}
-    for key in ("Out path", "In path"):
+    for key in ("Out path", "In path", "Test location"):
         raw = str(values.get(key, "")).strip()
         if not raw or "\x00" in raw or "\n" in raw or "\r" in raw:
             raise ValueError(f"Enter a valid folder path for {key}.")
@@ -432,6 +437,10 @@ def save_settings(values: dict[str, Any]) -> dict[str, str]:
         if not path.is_absolute():
             path = ROOT / path
         saved[key] = str(path.resolve())
+    test_mode = str(values.get("Test installer", "false")).strip().lower()
+    if test_mode not in {"true", "false", "1", "0", "yes", "no"}:
+        raise ValueError("Choose whether Test installer mode is enabled.")
+    saved["Test installer"] = "true" if test_mode in {"true", "1", "yes"} else "false"
     with DB_LOCK:
         workbook = open_database()
         if "Settings" not in workbook.sheetnames:
@@ -443,24 +452,28 @@ def save_settings(values: dict[str, Any]) -> dict[str, str]:
             row = positions.get(key)
             if row is None:
                 from installer_runtime.common.portable_paths import portable_path
-                stored = portable_path(value, ROOT)
-                sheet.append([key, stored, "Installer folder path"])
+                stored = portable_path(value, ROOT) if key != "Test installer" else value
+                description = "Test installer mode" if key == "Test installer" else "Installer folder path"
+                sheet.append([key, stored, description])
             else:
                 from installer_runtime.common.portable_paths import portable_path
-                sheet.cell(row, 2).value = portable_path(value, ROOT)
+                sheet.cell(row, 2).value = portable_path(value, ROOT) if key != "Test installer" else value
         save_database(workbook, DB)
         workbook.close()
     return public_folder_settings(saved)
 
 
-def collect_installers() -> list[dict[str, Any]]:
+def collect_installers(folder_setting: str | None = None) -> list[dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
-    out_path = Path(read_settings()["Out path"]).expanduser().resolve()
-    if not out_path.is_dir():
+    settings = read_settings()
+    if folder_setting is None:
+        folder_setting = "Test location" if settings.get("Test installer", "false").lower() == "true" else "In path"
+    root_path = Path(settings[folder_setting]).expanduser().resolve()
+    if not root_path.is_dir():
         return []
-    for path in (p for p in out_path.rglob("*") if p.suffix.lower() in {suffix.lower() for suffix in installer_suffixes()}):
+    for path in (p for p in root_path.rglob("*") if p.suffix.lower() in {suffix.lower() for suffix in installer_suffixes()}):
         resolved = path.resolve()
-        if not resolved.is_file() or not resolved.is_relative_to(out_path):
+        if not resolved.is_file() or not resolved.is_relative_to(root_path):
             continue
         stat = resolved.stat()
         version_match = re.search(r"_v(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)_", resolved.name)
@@ -827,7 +840,7 @@ def atomic_json_write(destination: Path, data: dict[str, Any]) -> None:
 
 
 def copy_installer(installer_id: str) -> str:
-    installer = next((item for item in collect_installers() if item["id"] == installer_id), None)
+    installer = next((item for item in collect_installers("Out path") if item["id"] == installer_id), None)
     if installer is None:
         raise ValueError("This installer is no longer available in the configured Out path.")
     source = Path(installer["sourcePath"])
@@ -837,10 +850,20 @@ def copy_installer(installer_id: str) -> str:
     if source.resolve() == destination.resolve():
         return str(destination)
     if destination.exists():
-        if filecmp.cmp(source, destination, shallow=False):
-            return str(destination)
-        raise ValueError(f"A different installer already exists at {destination}; move it before copying.")
-    shutil.copy2(source, destination)
+        if not filecmp.cmp(source, destination, shallow=False):
+            raise ValueError(f"A different installer already exists at {destination}; move it before copying.")
+    else:
+        shutil.copy2(source, destination)
+    for suffix in (".asc", ".public-key.asc", ".signing.json"):
+        sidecar = source.with_name(source.name + suffix)
+        sidecar_destination = destination.with_name(destination.name + suffix)
+        if not sidecar.is_file():
+            continue
+        if sidecar_destination.exists():
+            if not filecmp.cmp(sidecar, sidecar_destination, shallow=False):
+                raise ValueError(f"A different installer file already exists at {sidecar_destination}; move it before copying.")
+            continue
+        shutil.copy2(sidecar, sidecar_destination)
     return str(destination)
 
 
@@ -858,12 +881,18 @@ def record_installer_copy(run_id: str, profile: str, source: str, destination: s
                     runs.cell(row, headers["Summary"]).value = f"Installer created, but copying to the In path failed: {error}"
                 else:
                     runs.cell(row, headers["DMG path"]).value = source
-                    runs.cell(row, headers["Summary"]).value = f"Installer created and copied to {destination}"
+                    same_location = bool(source and destination and Path(source).resolve() == Path(destination).resolve())
+                    runs.cell(row, headers["Summary"]).value = (
+                        f"Test installer saved to {destination}" if same_location
+                        else f"Installer created and copied to {destination}"
+                    )
                 break
             logs = workbook["Logs"]
             ensure_log_schema(workbook)
-            append_log_row(logs, run_id, profile, "WARNING" if error else "INFO", "installer copy",
-                           error if error else f"Installer copied from Out path to In path: {destination}")
+            same_location = bool(source and destination and Path(source).resolve() == Path(destination).resolve())
+            stage = "test installer" if same_location else "installer copy"
+            detail = error if error else f"Test installer saved to: {destination}" if same_location else f"Installer copied from Out path to In path: {destination}"
+            append_log_row(logs, run_id, profile, "WARNING" if error else "INFO", stage, detail)
             save_database(workbook, DB)
         finally:
             workbook.close()
@@ -1116,19 +1145,28 @@ def run_engine(payload: dict[str, Any]) -> None:
 
         if code == 0 and action in {"full", "all", "package"}:
             with APP_STATE["lock"]:
-                APP_STATE["output"].append("Build complete. Copying the new installer from Out path to In path…")
+                APP_STATE["output"].append("Build complete. Checking the configured installer destination…")
             try:
                 started_time = dt.datetime.fromisoformat(started)
                 cutoff = started_time if action == "all" else started_time - dt.timedelta(seconds=10)
-                recent = [item for item in collect_installers()
+                settings = read_settings()
+                test_mode = settings.get("Test installer", "false").lower() == "true"
+                output_setting = "Test location" if test_mode else "Out path"
+                recent = [item for item in collect_installers(output_setting)
                           if dt.datetime.fromisoformat(item["modified"]) >= cutoff]
                 if recent:
-                    copied = []
-                    for installer in (recent if action == "all" else recent[:1]):
-                        destination = copy_installer(installer["id"])
-                        record_installer_copy(run_id, installer["project"], installer["sourcePath"], destination)
-                        copied.append(destination)
-                    line = f"Copied {len(copied)} installer(s) to the configured In path."
+                    if test_mode:
+                        created = recent if action == "all" else recent[:1]
+                        for installer in created:
+                            record_installer_copy(run_id, installer["project"], installer["sourcePath"], installer["sourcePath"])
+                        line = f"Saved {len(created)} test installer(s) in the configured Test location."
+                    else:
+                        copied = []
+                        for installer in (recent if action == "all" else recent[:1]):
+                            destination = copy_installer(installer["id"])
+                            record_installer_copy(run_id, installer["project"], installer["sourcePath"], destination)
+                            copied.append(destination)
+                        line = f"Copied {len(copied)} installer(s) to the configured In path."
                 else:
                     line = "Build finished, but no new installer was found in the configured Out path."
                     record_installer_copy(run_id, profile, "", "", line)
@@ -2145,8 +2183,10 @@ class Handler(BaseHTTPRequestHandler):
                 if suffix is None:
                     raise ValueError("Choose an installer, signature, or public key.")
                 path = path.with_name(path.name + suffix)
-                if not path.resolve().is_relative_to(Path(read_settings()["Out path"]).resolve()):
-                    raise ValueError("The signature file must remain in the installer output folder.")
+                settings = read_settings()
+                list_setting = "Test location" if settings.get("Test installer", "false").lower() == "true" else "In path"
+                if not path.resolve().is_relative_to(Path(settings[list_setting]).resolve()):
+                    raise ValueError("The signature file must remain in the active installer folder.")
             if not path.is_file():
                 self.send_error(404, "Installer not found")
                 return
@@ -2247,15 +2287,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(dependency_operation_plan(payload))
             elif route == "/api/browse-folder":
                 name = str(payload.get("name", ""))
-                prompts = {"Out path": "Choose where installers are created and listed", "In path": "Choose where installers are copied"}
+                prompts = {"Out path": "Choose where installers are created before copying", "In path": "Choose where installers are copied and listed", "Test location": "Choose where test installers are created and listed"}
                 if name not in prompts:
-                    raise ValueError("Choose the Out path or In path field first.")
+                    raise ValueError("Choose an installer folder field first.")
                 from installer_runtime.common.portable_paths import display_path
                 self.send_json({"path": display_path(choose_folder(prompts[name]), ROOT)})
             elif route == "/api/open-folder":
                 name = str(payload.get("name", ""))
-                if name not in {"Out path", "In path"}:
-                    raise ValueError("Choose the Out path or In path field first.")
+                if name not in {"Out path", "In path", "Test location"}:
+                    raise ValueError("Choose an installer folder field first.")
                 raw_path = str(payload.get("path", "")).strip()
                 if not raw_path or "\x00" in raw_path or "\n" in raw_path or "\r" in raw_path:
                     raise ValueError(f"Enter a valid folder path for {name}.")
